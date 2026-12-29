@@ -125,6 +125,14 @@
         position: relative;
       }
 
+      .banner-unicorn {
+        background:
+          radial-gradient(circle at 18% 25%, rgba(244, 114, 182, 0.45), transparent 45%),
+          radial-gradient(circle at 82% 24%, rgba(56, 189, 248, 0.42), transparent 45%),
+          radial-gradient(circle at 52% 85%, rgba(250, 204, 21, 0.3), transparent 50%),
+          linear-gradient(135deg, #3b0764 0%, #6d28d9 48%, #ec4899 100%);
+      }
+
       .banner-mmo {
         background:
           radial-gradient(circle at 82% 24%, rgba(251, 191, 36, 0.38), transparent 44%),
@@ -235,6 +243,11 @@
         transform: translateY(-1px);
       }
 
+      .cta-unicorn {
+        background: linear-gradient(135deg, #f472b6, #a855f7, #38bdf8);
+        color: #ffffff;
+      }
+
       .cta-mmo {
         background: linear-gradient(135deg, #fbbf24, #d97706);
       }
@@ -278,8 +291,38 @@
 
       <main class="grid">
         <article class="card">
+          <div class="banner banner-unicorn">
+            <span class="game-num">Game #4 · New</span>
+            <div class="banner-title">Rainbow Unicorn Dash</div>
+            <div class="banner-icon" aria-hidden="true">
+              <svg viewBox="0 0 48 48" width="40" height="40" fill="none">
+                <path d="M8 34 Q18 14 40 16" stroke="#f472b6" stroke-width="4" stroke-linecap="round" />
+                <path d="M8 38 Q19 20 40 22" stroke="#facc15" stroke-width="3.5" stroke-linecap="round" />
+                <path d="M10 42 Q21 26 40 28" stroke="#38bdf8" stroke-width="3.5" stroke-linecap="round" />
+                <path d="M24 22 L34 10 L29 24 Z" fill="#fef08a" stroke="#ffffff" stroke-width="1.5" stroke-linejoin="round" />
+                <circle cx="24" cy="26" r="6" fill="#f8fafc" />
+                <circle cx="26" cy="25" r="1.4" fill="#1e1b4b" />
+              </svg>
+            </div>
+          </div>
+          <div class="body">
+            <p class="desc">
+              Joyful, kid-friendly endless unicorn runner through a starry twilight sky with leaping dolphins, rainbow
+              ribbons, fluttering fairies, and giant crystal stars to smash!
+            </p>
+            <div class="tags">
+              <span class="tag tag-new">Little Kid Mode</span>
+              <span class="tag">Classic 3-Wish Mode</span>
+              <span class="tag">3 Unicorns</span>
+              <span class="tag">Synth-Pop Music</span>
+            </div>
+            <a class="cta cta-unicorn" href="./unicorn-dash/">Play Rainbow Unicorn Dash →</a>
+          </div>
+        </article>
+
+        <article class="card">
           <div class="banner banner-mmo">
-            <span class="game-num">Game #3 · New</span>
+            <span class="game-num">Game #3</span>
             <div class="banner-title">Ironvale</div>
             <div class="banner-icon" aria-hidden="true">
               <svg viewBox="0 0 48 48" width="40" height="40" fill="none">
@@ -294,7 +337,7 @@
               Mage — complete quests, mine ore, forge gear at the anvil, and dodge Warden Malakor's boss slams.
             </p>
             <div class="tags">
-              <span class="tag tag-new">2D Open-World MMO</span>
+              <span class="tag">2D Open-World MMO</span>
               <span class="tag">3 Classes · 12 Skills</span>
               <span class="tag">4 Seamless Zones</span>
               <span class="tag">Mining &amp; Forging</span>
