@@ -20,7 +20,14 @@ export type Fighter = {
   power?: number;
   shield?: number;
 };
+export type Cameo = {
+  name: string;
+  type: Disc;
+  kind: "ally" | "vendetta" | "undermine";
+  text: string;
+};
 export type Input = {
+  cameos?: Cameo[];
   player: Fighter;
   enemy: Fighter;
   heat: number;
@@ -29,6 +36,7 @@ export type Input = {
 };
 export type Side = "player" | "enemy";
 export type BattleEvent = {
+  cameo?: Cameo;
   turn: number;
   slotIndex: number;
   attackerType: Disc;
@@ -161,17 +169,15 @@ export function simulateBattle(input: Input) {
     const clash = m === 1.5 && !t.isShadow;
     const [attackerQuip, defenderQuip] = clash
       ? clashes[type][counts[type]++ % clashes[type].length]
-      : [
-          a.quip && round === 0 ? a.quip : level.quip,
-          t.isShadow ? panic[b.type] : "",
-        ];
+      : [level.quip, t.isShadow ? panic[b.type] : ""];
     events.push({
+      cameo: input.cameos?.[turn - 1],
       slotIndex:
         a.slotIndices?.[round % a.items.length] ?? round % a.items.length,
       attackerType: type,
       defenderType: b.type,
-      attackerQuip,
-      defenderQuip,
+      attackerQuip: round === 0 && a.quip ? a.quip : attackerQuip,
+      defenderQuip: turn === 1 && winner && b.quip ? b.quip : defenderQuip,
       clashTag: m === 1.5 ? type + " > " + b.type : t.isShadow ? "SHADOW" : "",
       isShadow: t.isShadow,
       turn,

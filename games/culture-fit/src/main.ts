@@ -1,3 +1,4 @@
+import { actions, milestones, type Action } from "./data/officeFloor";
 import { mountArena } from "./ui/arena";
 import "@fontsource-variable/space-grotesk";
 import "@fontsource-variable/plus-jakarta-sans";
@@ -5,7 +6,7 @@ import "./ui/style.css";
 import { GAME_TITLE, SAVE_KEY, type Disc } from "./data/config";
 import {
   resolveEvent,
-  bank,
+  climb,
   fight,
   finish,
   fresh,
@@ -86,7 +87,13 @@ function render() {
     },
     () => {
       finish(g, events.at(-1)!);
-      play(g.phase === "home" ? "fired" : "win");
+      play(
+        g.phase === "home"
+          ? "fired"
+          : g.message.includes("failed")
+            ? "alarm"
+            : "win",
+      );
       window.scrollTo(0, 0);
       render();
     },
@@ -107,7 +114,7 @@ function act(action: string) {
       play("tap");
       break;
     case "settings":
-      settings.innerHTML = `<h2>Settings</h2><p>M toggles sound. Your progress saves automatically on this device.</p><p>Traits fire left to right. Amplify powers up the next slot. Drain steals HP. Flip raises weak or neutral hits to 1.35×. Shadow traits draw HR attention. At 100%, the PIP meeting is mandatory.</p><div class="tools">${btn("reset", "Reset Save")}${btn("resume", "Close", false, "primary")}</div>`;
+      settings.innerHTML = `<h2>Settings</h2><p>M toggles sound. Your progress saves automatically on this device.</p><p>Traits fire left to right. Amplify powers up the next slot. Drain steals HP. Flip raises weak or neutral hits to 1.35×. Shadow traits draw HR attention. Heat strengthens Brenda in Week 9. Allies start at +40. At −20 coworkers vote FIRE, and at −60 they sabotage every milestone. Meetings time out after 40 rounds.</p><div class="tools">${btn("reset", "Reset Save")}${btn("resume", "Close", false, "primary")}</div>`;
       settings.showModal();
       break;
     case "resume":
@@ -138,21 +145,38 @@ function act(action: string) {
       break;
     case "skip":
       finish(g, simulateBattle(fight(g)).at(-1)!);
-      play(g.phase === "home" ? "fired" : "win");
+      play(
+        g.phase === "home"
+          ? "fired"
+          : g.message.includes("failed")
+            ? "alarm"
+            : "win",
+      );
       break;
     case "battle":
       g.phase = "battle";
       if (g.heat === 100) play("alarm");
       break;
-    case "scout":
-      g.phase = "scout";
+    case "desk":
+      if (!milestones[g.week] && g.coworkers[i]) {
+        g.target = i;
+        g.action = "charm";
+      }
       break;
-    case "return":
-    case "endless":
+    case "plan":
+      if (Object.hasOwn(actions, arg)) g.action = arg as Action;
+      break;
+    case "floor":
+      g.phase = "floor";
+      break;
+    case "shop":
       g.phase = "shop";
       break;
+    case "climb":
+      climb(g);
+      break;
     case "exit":
-      bank(g, true);
+      g.phase = "home";
       break;
     case "upgrade":
       upgrade(g, i);
@@ -178,6 +202,8 @@ function act(action: string) {
   selected = -1;
   if (prev !== g.phase) window.scrollTo(0, 0);
   render();
+  if (a === "desk" && window.innerWidth <= 850)
+    document.querySelector(".brief")?.scrollIntoView({ block: "start" });
 }
 settings.onclose = render;
 document.addEventListener("click", (e) => {

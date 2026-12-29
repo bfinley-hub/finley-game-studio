@@ -3,9 +3,11 @@ import { dilemmas } from "../src/data/events";
 import { describe, it, expect } from "vitest";
 import { types, upgrades, type Disc } from "../src/data/config";
 import { catalog, traits } from "../src/data/traits";
-import { ladder, opponent } from "../src/data/ladder";
+import { officeFloor, status, type Action } from "../src/data/officeFloor";
 import { matchup, simulateBattle, type Fighter } from "../src/engine/battle";
 import {
+  council,
+  climb,
   officeEvent,
   resolveEvent,
   active,
@@ -34,12 +36,13 @@ function meeting(g: Game, choose = true) {
   g.phase = "battle";
   const last = simulateBattle(fight(g)).at(-1)!;
   finish(g, last);
-  // Economy tests take the clout option so the original salary assertions still apply.
+  // Take the clout option and open the shop for economy tests.
   if (choose)
     resolveEvent(
       g,
       officeEvent(g).choices.findIndex((c) => c[3] === "earned"),
     );
+  if (choose && String(g.phase) === "floor") g.phase = "shop";
   return last;
 }
 const item = (id: string, level = 1) => ({ id, level });
@@ -79,18 +82,26 @@ describe("DiSC", () => {
       }
     }
   });
-  it("ladder and PIP have valid moves and increasing stats", () => {
-    expect(ladder).toHaveLength(15);
-    expect(ladder.map((o) => o.type).join("")).toBe("SIDCDSCCDICDDIC");
-    expect(ladder.filter((o) => o.boss)).toHaveLength(5);
-    for (const [i, o] of ladder.entries()) {
-      expect(o.hp).toBeGreaterThan(ladder[i - 1]?.hp ?? 0);
-      expect(o.power).toBeGreaterThan(ladder[i - 1]?.power ?? 0);
-      for (const x of [...o.items, ...opponent(i, true).items])
-        expect(traits[x.id]).toBeDefined();
-      expect(opponent(i, true).hp).toBeGreaterThan(o.hp);
-    }
-    expect(opponent(16).hp).toBeGreaterThan(opponent(15).hp);
+  it("has seven distinct stations and scales valid moves", () => {
+    const team = officeFloor();
+    expect(team.map((c) => c.spriteIndex)).toEqual([0, 3, 1, 2, 7, 5, 11]);
+    expect(new Set(team.map((c) => c.type))).toEqual(new Set(types));
+    expect(team.every((c) => status(c.relationship) === "neutral")).toBe(true);
+    for (const c of officeFloor(12, 3))
+      for (const t of c.items) {
+        expect(traits[t.id]).toBeDefined();
+        expect(t.level).toBe(3);
+      }
+    expect([-100, -60, -59, -20, -19, 39, 40, 100].map(status)).toEqual([
+      "vendetta",
+      "vendetta",
+      "suspicious",
+      "suspicious",
+      "neutral",
+      "neutral",
+      "ally",
+      "ally",
+    ]);
   });
 });
 describe("meetings", () => {
@@ -133,33 +144,27 @@ describe("meetings", () => {
     expect(g.cash).toBeGreaterThan(0);
     expect(g.clout).toBeGreaterThan(0);
   });
-  it("caps heat, forces PIP before next encounter, clears it with bonus pay", () => {
+  it("caps heat and allows PR spin before the council", () => {
     const g = run();
     g.heat = 99;
     g.slots[0] = item("micro", 3);
     expect(meeting(g).hrHeatDelta).toBe(1);
     expect(g.heat).toBe(100);
+    g.phase = "shop";
     shop(g, "spin");
-    expect(g.heat).toBe(100);
-    expect(fight(g).enemy).toMatchObject({ pip: true });
-    const salary = g.salary,
-      earned = g.earned;
-    meeting(g);
-    expect(g.heat).toBe(0);
-    expect(g.index).toBe(1);
-    expect(g.salary).toBeGreaterThan(2 * salary);
-    expect(g.earned).toBeGreaterThan(2 * earned);
+    expect(g.heat).toBe(70);
   });
-  it("resists heat and loses a PIP", () => {
+  it("resists heat and loses to HR", () => {
     const g = run();
     g.slots[0] = item("take");
     g.rank[4] = 3;
     expect(simulateBattle(fight(g))[0].heat).toBe(12);
     g.hp = 1;
     g.heat = 100;
+    g.week = 9;
     meeting(g);
     expect(g.phase).toBe("home");
-    expect(g.message).toContain("Compliance");
+    expect(g.message).toContain("Brenda");
   });
 });
 describe("economy and careers", () => {
@@ -227,33 +232,41 @@ describe("economy and careers", () => {
     });
     start(g, "D", 12, true);
     expect(capacity(g)).toBe(6);
-    expect(g).toMatchObject({ index: 3, hp: 171, salary: 75 });
+    expect(g).toMatchObject({ officeTier: 2, hp: 171, salary: 75 });
     g.phase = "battle";
     g.step = 1;
     expect(restore(JSON.stringify(g))).toEqual(g);
     expect(restore("oops")).toEqual(fresh());
   });
-  it("plays the whole ladder with legal purchases, then pays prestige or enters endless", () => {
+  it("takes the office with legal shop purchases and can climb", () => {
     const g = run();
-    for (let i = 0; i < 15; i++) {
-      expect(meeting(g).winner, "round " + i).toBe("player");
-      if (i === 14) break;
+    for (let week = 1; week <= 12; week++) {
+      expect(g.week).toBe(week);
+      expect(meeting(g).winner, "week " + week).toBe("player");
+      if (week === 12) break;
+      g.phase = "shop";
       if (active(g).some((t) => t.level < 3)) shop(g, "buy");
       for (let j = 0; j < g.slots.length; j++) merge(g, j);
       shop(g, "coffee");
       shop(g, "perk");
       shop(g, "perk", 1);
+      g.phase = "floor";
     }
-    expect(g.phase).toBe("ceo");
-    const other = restore(JSON.stringify(g));
-    bank(g, true);
+    expect(g.phase).toBe("takeover");
     expect(g.cash).toBeGreaterThan(500);
     expect(g.clout).toBeGreaterThan(250);
-    expect(g.prestige).toBe(1);
-    other.phase = "shop";
-    shop(other, "coffee");
-    meeting(other);
-    expect(other.index).toBe(16);
+    const copy = restore(JSON.stringify(g));
+    climb(copy);
+    expect(copy).toMatchObject({
+      week: 1,
+      officeTier: 2,
+      prestige: 1,
+      cash: g.cash,
+      clout: g.clout,
+      phase: "floor",
+    });
+    copy.week = 12;
+    expect(fight(copy).enemy.name).toBe("Wall Street CEO");
   });
 });
 
@@ -346,19 +359,14 @@ describe("live meeting script", () => {
   });
 });
 describe("breakroom", () => {
-  it("interrupts selected wins only, skipping investigations and the CEO", () => {
-    for (let i = 0; i < 15; i++) {
+  it("leaves milestone weeks clear", () => {
+    for (let week = 1; week < 12; week++) {
       const g = run();
-      g.wins = g.index = i;
+      g.week = week;
       g.hp = g.max = 2000;
       meeting(g, false);
-      expect(g.phase).toBe(i === 14 ? "ceo" : i % 3 === 0 ? "event" : "shop");
+      expect(g.phase).toBe(week % 3 === 1 ? "event" : "floor");
     }
-    const g = run();
-    g.heat = 100;
-    g.hp = g.max = 500;
-    meeting(g, false);
-    expect(g.phase).toBe("shop");
   });
   it("persists each dilemma, pays either option once and preserves stock", () => {
     const g = run();
@@ -372,7 +380,7 @@ describe("breakroom", () => {
         expect(copy).toEqual(g);
         resolveEvent(copy, j);
         resolveEvent(copy, j);
-        expect(copy.phase).toBe("shop");
+        expect(copy.phase).toBe("floor");
         expect(copy[key]).toBe(g[key] + value);
         expect(copy.message).toContain(outcome);
         expect(copy.offers).toEqual(g.offers);
@@ -380,4 +388,163 @@ describe("breakroom", () => {
       }
     }
   });
+});
+
+describe("office politics", () => {
+  it.each([
+    ["charm", true, 45, 0, 44, 5, 0],
+    ["charm", false, -15, 0, 0, 0, 20],
+    ["backstab", true, -65, 20, 97, 11, 0],
+    ["backstab", false, -35, 15, 0, 0, 35],
+    ["undermine", true, -20, 10, 57, 7, 0],
+    ["undermine", false, -25, 10, 0, 0, 25],
+  ] as const)(
+    "%s win=%s",
+    (action: Action, win, delta, heat, salary, earned, cost) => {
+      const g = run();
+      g.action = action;
+      g.phase = "battle";
+      finish(g, {
+        ...simulateBattle(fight(g)).at(-1)!,
+        winner: win ? "player" : "enemy",
+        playerHP: win ? 30 : 0,
+      });
+      expect(g.coworkers[0].relationship).toBe(5 + delta);
+      expect(g).toMatchObject({
+        week: 2,
+        heat,
+        salary,
+        earned,
+        undermine: Number(win && action === "undermine"),
+        momentum: win && action === "backstab",
+      });
+      expect(g.hp).toBe(win ? 69 + (action === "charm" ? 10 : 0) : 96 - cost);
+      if (g.momentum) {
+        expect(reroll(g)).toBe(0);
+        expect(fight(g).player.power).toBeCloseTo(1.25);
+        g.phase = "shop";
+        shop(g, "roll");
+        expect(reroll(g)).toBe(8);
+      }
+    },
+  );
+  it("confronts the worst rival or triggers jealousy", () => {
+    const g = run();
+    g.week = 3;
+    g.coworkers[4].relationship = -77;
+    const input = fight(g);
+    expect(input.enemy.name).toBe("Priya");
+    expect(simulateBattle(input)[1].attackerQuip).toBe(
+      g.coworkers[4].grudgeQuip,
+    );
+    g.coworkers.forEach((c) => (c.relationship = 0));
+    expect(fight(g).enemy.quip).toContain("well-liked");
+    expect(input.enemy.power).toBeGreaterThan(fight(g).enemy.power);
+  });
+  it("scales Dale with allies, shade and capped receipts and replays cameos", () => {
+    const g = run();
+    g.week = 6;
+    const base = fight(g);
+    g.coworkers[0].relationship = 40;
+    g.coworkers[1].relationship = -60;
+    g.undermine = 5;
+    const input = fight(g);
+    expect(input.enemy.name).toBe("Dale");
+    expect(input.enemy.power).toBeCloseTo(base.enemy.power * 1.15 * 0.68);
+    expect(input.player.shield).toBe(16);
+    expect(input.player.power).toBeGreaterThan(base.player.power);
+    const events = simulateBattle(input);
+    expect(events.slice(0, 3).map((e) => e.cameo?.kind)).toEqual([
+      "undermine",
+      "ally",
+      "vendetta",
+    ]);
+    expect(simulateBattle(input)).toEqual(events);
+  });
+  it("counts all ballots, buffs supporters and penalizes heat", () => {
+    const g = run();
+    g.week = 9;
+    const base = fight(g);
+    g.coworkers.forEach(
+      (c, i) => (c.relationship = [40, -60, -20, 21, 0, 1, -19][i]),
+    );
+    expect(council(g)).toMatchObject({ keep: 2, fire: 2, abstain: 3 });
+    const input = fight(g);
+    expect(input.enemy).toMatchObject({
+      art: 15,
+      name: "HR Inquisitor Brenda",
+    });
+    expect(input.player.shield).toBe(22);
+    expect(input.enemy.power).toBeCloseTo(base.enemy.power * 1.23);
+    g.heat = 100;
+    expect(fight(g).enemy.power).toBeGreaterThan(input.enemy.power);
+  });
+  it.each([3, 6, 9, 12])(
+    "fires on milestone %i even with credibility",
+    (week) => {
+      const g = run();
+      g.week = week;
+      g.phase = "battle";
+      if (week === 12) expect(fight(g).enemy.name).toBe("VP Vance");
+      const loss = {
+        ...simulateBattle(fight(g)).at(-1)!,
+        winner: "enemy" as const,
+      };
+      finish(g, loss);
+      const cash = g.cash;
+      finish(g, loss);
+      expect(g).toMatchObject({ phase: "home", cash, hp: 0, prestige: 0 });
+      expect(cash).toBeGreaterThan(0);
+    },
+  );
+  it("migrates an unfinished linear battle with permanent progress", () => {
+    const keep = {
+      cash: 250,
+      clout: 30,
+      prestige: 2,
+      speed: 4,
+      muted: true,
+      rank: [1, 2, 1, 1, 2, 0],
+    };
+    const g = restore(
+      JSON.stringify({ ...keep, index: 11, phase: "battle", step: 5 }),
+    );
+    expect(g).toMatchObject({ ...keep, phase: "home", week: 1, step: 0 });
+    expect(g.coworkers).toHaveLength(7);
+  });
+});
+
+it("caps relationships and retains at most four receipts through reload and a boss", () => {
+  const g = run();
+  g.coworkers[0].relationship = 95;
+  meeting(g);
+  expect(g.coworkers[0].relationship).toBe(100);
+  g.coworkers[0].relationship = -95;
+  g.undermine = 4;
+  g.action = "undermine";
+  meeting(g);
+  expect(g.coworkers[0].relationship).toBe(-100);
+  const saved = restore(JSON.stringify(g));
+  expect(saved.undermine).toBe(4);
+  expect(fight(saved).cameos[0].text).toContain("32%");
+  saved.hp = saved.max = 500;
+  meeting(saved);
+  expect(saved.week).toBe(4);
+  expect(saved.undermine).toBe(4);
+});
+it("awards floor control on the fifth ally and resets politics after takeover", () => {
+  const g = run();
+  g.week = 12;
+  g.coworkers.slice(0, 4).forEach((c) => (c.relationship = 40));
+  const before = fight(g);
+  g.coworkers[4].relationship = 40;
+  expect(fight(g).player.shield - before.player.shield).toBe(24);
+  expect(fight(g).cameos.at(-1)?.name).toBe("Floor control");
+  g.hp = g.max = 2000;
+  g.undermine = 4;
+  meeting(g);
+  expect(g.phase).toBe("takeover");
+  climb(g);
+  expect(g.coworkers).toEqual(officeFloor(1, 2));
+  expect(g.undermine).toBe(0);
 });

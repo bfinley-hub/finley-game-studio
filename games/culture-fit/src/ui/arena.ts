@@ -1,6 +1,6 @@
 import { types, type Disc } from "../data/config";
 import { tier, traits } from "../data/traits";
-import { opponent } from "../data/ladder";
+
 import { fight, type Game } from "../engine/game";
 import type { BattleEvent } from "../engine/battle";
 import { brush, office, ink, gold } from "./office";
@@ -218,7 +218,7 @@ function portrait(
 function overlay(
   c: CanvasRenderingContext2D,
   group: number,
-  pip: boolean,
+  council: boolean,
   time: number,
 ) {
   const { rect, oval, poly, label } = brush(c);
@@ -233,7 +233,7 @@ function overlay(
         i % 3 === 1 ? "#ff608e" : "#6df7b7",
       );
   }
-  if (pip) {
+  if (council) {
     rect(gold, 0, 0, 900, 38);
     for (let i = 0; i < 940; i += 38)
       poly(ink, i, 0, i + 20, 0, i - 6, 38, i - 26, 38);
@@ -277,7 +277,7 @@ function impact(
     const z = 1 + 2 * (1 - clamp(p * 6));
     c.scale(z, z);
     rect("#b41243", -60, -27, 120, 54, 6);
-    label("PIP", 0, 0, 43, "white");
+    label("HR!", 0, 0, 43, "white");
     c.restore();
   }
   const damage = e.damage
@@ -321,9 +321,9 @@ export function mountArena(
 ) {
   const canvas = root.querySelector("canvas")!,
     c = canvas.getContext("2d")!;
-  const bg = document.createElement("canvas"),
-    enemy = opponent(g.index, g.heat === 100);
+  const bg = document.createElement("canvas");
   const input = fight(g),
+    enemy = input.enemy,
     moves = root.querySelectorAll<HTMLElement>(".move");
   const log = root.querySelector(".log")!;
   function record(e: BattleEvent) {
@@ -435,7 +435,7 @@ export function mountArena(
       c.translate(Math.cos(clock) * shake, Math.sin(clock * 0.7) * shake);
     }
     c.drawImage(bg, 0, 0, 900, 440);
-    overlay(c, enemy.group, enemy.pip, clock);
+    overlay(c, enemy.group, enemy.council, clock);
     const { oval } = brush(c);
     const lunge = Math.sin(Math.PI * clamp((motion - 240) / 660));
     const squat = Math.sin(Math.PI * clamp(motion / 280));
@@ -507,6 +507,19 @@ export function mountArena(
         mobile,
       );
     c.restore();
+    if (e.cameo) {
+      const { name, kind, text } = e.cameo;
+      const { rect, label } = brush(c);
+      rect(ink, 48, 392, 804, 44, 10);
+      label(
+        name + " · " + text,
+        450,
+        414,
+        26,
+        kind === "ally" ? colors.S : kind === "vendetta" ? colors.D : gold,
+        780,
+      );
+    }
     const slot = mine ? moves[e.slotIndex] : undefined;
     if (activeTurn !== e.turn) {
       activeTurn = e.turn;
