@@ -1,6 +1,7 @@
 import { modes, type Mode } from "../data/config";
 import { createWorld, extend } from "./generator";
 import { move } from "./physics";
+import { smashBoost, runningSpeed } from "./boost";
 import type { Run } from "./types";
 export function start(mode: Mode, seed = 42): Run {
   const world = createWorld(seed);
@@ -14,6 +15,9 @@ export function start(mode: Mode, seed = 42): Run {
     x: 0,
     y: 0,
     speed: modes[mode].speed,
+    boostTime: 0,
+    surge: 0,
+    starRamp: 0,
     vy: 0,
     ground: true,
     wings: false,
@@ -56,6 +60,8 @@ function collision(r: Run) {
   r.shield = 1.65;
   r.rescue = 0.9;
   r.dash = r.hold = r.cooldown = r.coyote = 0;
+  r.boostTime = r.surge = 0;
+  r.speed = runningSpeed(r);
   r.ground = r.wings = false;
   // Above the highest main path even when starting deep in a gap.
   r.vy = r.y > 60 ? -850 : -610;
@@ -89,6 +95,7 @@ export function tick(r: Run) {
     let points: number, label: string;
     if (kind === "star") {
       r.stars++;
+      smashBoost(r);
       r.cooldown = 0;
       r.starCombo = r.starTime ? r.starCombo + 1 : 1;
       r.starTime = 6;
@@ -114,6 +121,7 @@ export function tick(r: Run) {
     "rescue",
     "starTime",
     "fairyTime",
+    "boostTime",
   ] as const)
     r[key] = Math.max(0, r[key] - STEP);
 }

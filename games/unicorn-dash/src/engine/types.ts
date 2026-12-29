@@ -31,6 +31,9 @@ export interface Run extends Point {
   wishes: number[];
   events: Effect[];
   speed: number;
+  boostTime: number;
+  surge: number;
+  starRamp: number;
   vy: number;
   ground: boolean;
   wings: boolean;

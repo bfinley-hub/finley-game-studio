@@ -1,6 +1,7 @@
 import "./style.css";
 import { get, previews, logo } from "./ui/menu";
-import { Sky } from "./render/sky";
+import { BiomeSky } from "./render/biomes";
+import { biomeAt } from "./engine/biomes";
 import { GameArt } from "./render/game";
 import { styles } from "./data/config";
 import { Sound } from "./audio/sound";
@@ -10,7 +11,7 @@ import { jump, dash } from "./engine/physics";
 import type { Run } from "./engine/types";
 const canvas = get("scene") as HTMLCanvasElement,
   c = canvas.getContext("2d")!;
-const sky = new Sky(),
+const sky = new BiomeSky(),
   sound = new Sound(),
   prefs = load();
 let run: Run | undefined,
@@ -188,10 +189,11 @@ function frame(now: number) {
   const dt = Math.min(0.1, (now - previous) / 1000);
   previous = now;
   if (Math.floor((time + dt) / 5 + 0.37) > Math.floor(time / 5 + 0.37))
-    sound.effect("dolphin");
+    if (!run || biomeAt(run.x, run.mode).weights[1] > .5)
+      sound.effect("dolphin");
   time += dt;
   const r = run;
-  sky.render(c, innerWidth, innerHeight, time, r?.x ?? time * 42, !r);
+  sky.render(c, innerWidth, innerHeight, time, r?.x ?? time * 42, !r, r?.mode ?? prefs.mode);
   if (!r) preview(time);
   else {
     if (r.phase === "playing") {

@@ -1,5 +1,6 @@
 import { modes } from "../data/config";
 import type { Run } from "./types";
+import { runningSpeed } from "./boost";
 function launch(r: Run) {
   const second = !r.ground && r.coyote <= 0;
   if ((second && r.wings) || r.dash > 0) return;
@@ -27,7 +28,7 @@ export function move(r: Run, dt: number) {
   const cfg = modes[r.mode],
     wasGround = r.ground,
     prev = r.y;
-  r.speed = Math.min(cfg.max, cfg.speed + r.x * 0.009);
+  r.speed = runningSpeed(r);
   r.x += (r.speed + (r.dash > 0 ? 470 : 0)) * dt;
   if (!r.held) r.hold = 0;
   if (!r.dash) {

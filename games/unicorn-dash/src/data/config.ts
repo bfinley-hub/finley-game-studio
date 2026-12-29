@@ -58,7 +58,7 @@ export const modes = {
   "little-kid": {
     speed: 205,
     max: 205,
-    width: 660,
+    width: 820,
     gap: 65,
     coyote: 0.18,
     buffer: 0.18,
@@ -66,7 +66,7 @@ export const modes = {
   classic: {
     speed: 285,
     max: 440,
-    width: 470,
+    width: 620,
     gap: 110,
     coyote: 0.14,
     buffer: 0.15,
