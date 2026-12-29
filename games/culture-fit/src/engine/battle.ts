@@ -15,6 +15,8 @@ export type Fighter = {
   hp: number;
   max: number;
   items: Item[];
+  slotIndices?: number[];
+  quip?: string;
   power?: number;
   shield?: number;
 };
@@ -28,6 +30,13 @@ export type Input = {
 export type Side = "player" | "enemy";
 export type BattleEvent = {
   turn: number;
+  slotIndex: number;
+  attackerType: Disc;
+  defenderType: Disc;
+  attackerQuip: string;
+  defenderQuip: string;
+  clashTag: string;
+  isShadow: boolean;
   actor: Side;
   trait: Item;
   multiplier: number;
@@ -44,6 +53,38 @@ export type BattleEvent = {
   enemyShield: number;
   winner: Side | null;
 };
+const clashes: Record<Disc, [string, string][]> = {
+  D: [
+    ["YES OR NO. FIVE SECONDS!", "Okay, I’ll work Saturday!"],
+    ["Pick a side. NOW.", "Both! I brought both dips!"],
+    ["Who’s taking the fall?", "I can do it after carpool!"],
+    ["Speak up or do it twice.", "Sorry! Sorry!"],
+  ],
+  S: [
+    ["Let’s skip the icebreaker.", "But I rented a penguin!"],
+    ["We voted for quiet time.", "Even my inside voice?"],
+    ["I’ll watch the recording.", "But you’re the flash mob!"],
+    ["Cake in the kitchen. No song.", "Then why did I warm up?!"],
+  ],
+  I: [
+    ["We voted by applause!", "That’s not a unit!"],
+    ["I made your chart a meme!", "WHERE’S THE LEGEND?!"],
+    ["Who needs math? They love me!", "My formulas! My beautiful boys!"],
+    ["I merged all the cells!", "You’ve killed the sort!"],
+  ],
+  C: [
+    ["Policy 12.4. Two signatures.", "I SIGNED BIG!"],
+    ["Your deadline was Sunday.", "FIRE SUNDAY!"],
+    ["You’re acting vice president.", "I AM NOT ACTING!"],
+    ["Your NDA covers yelling.", "THEN READ MY EYEBROWS!"],
+  ],
+};
+const panic = {
+  D: "WHO GAVE HR MY NUMBER?!",
+  I: "Is this going on my story?!",
+  S: "Do I apologize to Legal too?",
+  C: "I need a witness for my witness!",
+};
 function ready(f: Fighter) {
   if (!f.items.length) throw Error("Equip at least one trait");
   return { ...f, shield: f.shield ?? 0, boost: 1 };
@@ -54,6 +95,7 @@ export function simulateBattle(input: Input) {
     enemy = ready(input.enemy);
   let heat = input.heat;
   const events: BattleEvent[] = [];
+  const counts = { D: 0, I: 0, S: 0, C: 0 };
   for (let turn = 1; turn <= 80; turn++) {
     const mine = turn % 2 === 1,
       round = Math.floor((turn - 1) / 2);
@@ -115,7 +157,23 @@ export function simulateBattle(input: Input) {
     const actor = mine ? "player" : "enemy";
     const winner = !b.hp ? actor : turn === 80 ? "enemy" : null;
     if (turn === 80 && b.hp) callout = "TIME EXPIRED";
+    const type = t.discType;
+    const clash = m === 1.5 && !t.isShadow;
+    const [attackerQuip, defenderQuip] = clash
+      ? clashes[type][counts[type]++ % clashes[type].length]
+      : [
+          a.quip && round === 0 ? a.quip : level.quip,
+          t.isShadow ? panic[b.type] : "",
+        ];
     events.push({
+      slotIndex:
+        a.slotIndices?.[round % a.items.length] ?? round % a.items.length,
+      attackerType: type,
+      defenderType: b.type,
+      attackerQuip,
+      defenderQuip,
+      clashTag: m === 1.5 ? type + " > " + b.type : t.isShadow ? "SHADOW" : "",
+      isShadow: t.isShadow,
       turn,
       actor,
       trait,

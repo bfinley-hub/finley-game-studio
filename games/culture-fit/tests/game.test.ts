@@ -1,9 +1,13 @@
+import { SAVE_KEY } from "../src/data/config";
+import { dilemmas } from "../src/data/events";
 import { describe, it, expect } from "vitest";
 import { types, upgrades, type Disc } from "../src/data/config";
 import { catalog, traits } from "../src/data/traits";
 import { ladder, opponent } from "../src/data/ladder";
 import { matchup, simulateBattle, type Fighter } from "../src/engine/battle";
 import {
+  officeEvent,
+  resolveEvent,
   active,
   bank,
   capacity,
@@ -26,10 +30,16 @@ function run(type: Disc = "D") {
   start(g, type, 123);
   return g;
 }
-function meeting(g: Game) {
+function meeting(g: Game, choose = true) {
   g.phase = "battle";
   const last = simulateBattle(fight(g)).at(-1)!;
   finish(g, last);
+  // Economy tests take the clout option so the original salary assertions still apply.
+  if (choose)
+    resolveEvent(
+      g,
+      officeEvent(g).choices.findIndex((c) => c[3] === "earned"),
+    );
   return last;
 }
 const item = (id: string, level = 1) => ({ id, level });
@@ -280,6 +290,94 @@ it("prevents overspending on upgrades and applies fast-track reward multipliers"
   upgrade(g, 5);
   expect([g.cash, g.clout]).toEqual([45, 89]);
   start(g, "D", 123);
-  meeting(g);
+  meeting(g, false);
   expect([g.salary, g.earned]).toEqual([53, 6]);
+});
+
+describe("live meeting script", () => {
+  it.each([
+    ["pitch", "D", "S"],
+    ["nod", "S", "I"],
+    ["talk", "I", "C"],
+    ["cell", "C", "D"],
+  ] as const)("rotates both sides of %s clashes", (id, type, target) => {
+    const enemy = { ...fighter("wall", target), hp: 1000, max: 1000 };
+    const hits = simulateBattle({ player: fighter(id), enemy, heat: 0 }).filter(
+      (e) => e.actor === "player",
+    );
+    expect(hits[0]).toMatchObject({
+      attackerType: type,
+      defenderType: target,
+      clashTag: type + " > " + target,
+      isShadow: false,
+      multiplier: 1.5,
+    });
+    for (const key of ["attackerQuip", "defenderQuip"] as const) {
+      expect(new Set(hits.slice(0, 4).map((e) => e[key])).size).toBe(4);
+      expect(hits[4][key]).toBe(hits[0][key]);
+    }
+  });
+  it("maps duplicate moves to physical slots across gaps and tracks defense", () => {
+    const g = run();
+    g.slots[0] = null;
+    g.slots[1] = item("reply");
+    g.slots[3] = item("reply");
+    const events = simulateBattle(fight(g));
+    expect(events[0]).toMatchObject({
+      slotIndex: 1,
+      isShadow: true,
+      attackerQuip: traits.reply.tiers[0].quip,
+      hrHeatDelta: 16,
+    });
+    expect(events[0].defenderQuip).toBeTruthy();
+    expect(events[1]).toMatchObject({ defenderType: "C", slotIndex: 0 });
+    expect(events[2].slotIndex).toBe(3);
+  });
+  it("replays a v1 battle without event state", () => {
+    expect(SAVE_KEY).toBe("culture_fit_save_v1");
+    const g = run("C");
+    g.phase = "battle";
+    g.step = 2;
+    const saved = restore(JSON.stringify(g));
+    expect(saved).toEqual(g);
+    expect(simulateBattle(fight(saved))[saved.step]).toEqual(
+      simulateBattle(fight(g))[2],
+    );
+  });
+});
+describe("breakroom", () => {
+  it("interrupts selected wins only, skipping investigations and the CEO", () => {
+    for (let i = 0; i < 15; i++) {
+      const g = run();
+      g.wins = g.index = i;
+      g.hp = g.max = 2000;
+      meeting(g, false);
+      expect(g.phase).toBe(i === 14 ? "ceo" : i % 3 === 0 ? "event" : "shop");
+    }
+    const g = run();
+    g.heat = 100;
+    g.hp = g.max = 500;
+    meeting(g, false);
+    expect(g.phase).toBe("shop");
+  });
+  it("persists each dilemma, pays either option once and preserves stock", () => {
+    const g = run();
+    meeting(g, false);
+    for (const [i, event] of dilemmas.entries()) {
+      g.seed = i << 16;
+      for (const [j, [, , outcome, key, value]] of event.choices.entries()) {
+        const copy = restore(JSON.stringify(g));
+        expect(officeEvent(copy)).toBe(event);
+        resolveEvent(copy, -1);
+        expect(copy).toEqual(g);
+        resolveEvent(copy, j);
+        resolveEvent(copy, j);
+        expect(copy.phase).toBe("shop");
+        expect(copy[key]).toBe(g[key] + value);
+        expect(copy.message).toContain(outcome);
+        expect(copy.offers).toEqual(g.offers);
+        expect(restore(JSON.stringify(copy))).toEqual(copy);
+      }
+    }
+  });
 });

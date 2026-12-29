@@ -1,3 +1,4 @@
+import { roasts } from "../data/events";
 import {
   GAME_TITLE,
   names,
@@ -9,8 +10,9 @@ import {
 } from "../data/config";
 import { tier, traits, type Item } from "../data/traits";
 import { opponent, companies, wages } from "../data/ladder";
-import { multiplier, type BattleEvent } from "../engine/battle";
+import { multiplier } from "../engine/battle";
 import {
+  officeEvent,
   active,
   capacity,
   twin,
@@ -31,12 +33,12 @@ export function header(g: Game) {
 const badge = (d: Disc) => `<b class="disc ${d}" title="${names[d]}">${d}</b>`;
 const intro = `<section class="story"><div class="scene"><div class="location">${icon("M12 22s8-8 8-13a8 8 0 0 0-16 0c0 5 8 13 8 13M12 6a3 3 0 1 0 .01 0", 17)} Mom’s Basement</div></div>
 <div class="dialogue"><div class="speaker"><svg width="19" height="16" viewBox="0 0 19 16"><path fill="currentColor" fill-rule="evenodd" d="M0 1h18v11H8l-4 4v-4H0zM4 5v2h2V5zm4 0v2h2V5zm4 0v2h2V5z"/></svg> MOM</div>
-<h1>Eviction Notice</h1>
-<p>“That’s it. You’re out of the basement, you bum. Here’s a <b>wrinkled polo</b> and a printout of a <b>free online DiSC quiz</b>.</p><p>Pick your starter personality and don’t come back until you have a paycheck.”</p>
+<h1>“FORTY-SEVEN DOLLARS?!”</h1>
+<p>Mom yells down the stairs. “A <b>$47 DoorDash taco order</b>? That’s it. Your three-year ‘entrepreneurial sabbatical’ ends today.”</p><p>She tosses you a stained clearance polo and a <b>BuzzFeed-grade DiSC quiz</b> printout. “Circle a personality. Pub-Mart needs one by four.”</p>
 <div class="row"><div class="steps"><i></i><i></i> 1 / 2</div>${btn("choose", "Choose your starter " + next, false, "primary")}</div></div></section>`;
 function choose(g: Game) {
-  return `<section><small>ONBOARDING　02 / 02</small><h1>Pick your starter personality</h1>
- <p>Your first two traits fire in order. Win 15 meetings to become Wall Street CEO.</p>
+  return `<section><small>ONBOARDING　02 / 02</small><h1>Which coworker are you?</h1>
+ <p>Mom circled “employed.” Pick a better answer. Your traits fire left to right. Win 15 meetings to become Wall Street CEO.</p>
  ${g.rank[5] ? '<label><input type="checkbox" id="fast"> Use referral to start at Tier 2</label>' : ""}
  <div class="grid">${types
    .map((d) => {
@@ -53,26 +55,20 @@ function choose(g: Game) {
 function home(g: Game) {
   const won = g.message.startsWith("Golden");
   return `<section><small>${g.prestige ? "Penthouse Prestige " + g.prestige : "Run summary"}</small><h1>Mom’s Basement</h1>
- <b>${g.message}</b><p>Mom　“${won ? "You bought the building? Good. Rent’s due." : "Your old room is still available. The Wi-Fi is a paid perk."}”</p>
- <div class="row"><h2>$${g.cash} Severance · ${g.clout} LinkedIn Clout</h2>${btn("again", "New run " + next, false, "primary")}</div>
- <h2>Permanent résumé upgrades</h2><div class="grid three">${upgrades
+ <b>${g.message}</b><p>Mom　“${won ? "A golden parachute? Hang it up. I just folded the laundry." : roasts[(g.seed + g.wins + types.indexOf(g.type)) % roasts.length]}”</p>
+ <div class="row"><h2>$${g.cash} Severance · ${g.clout} LinkedIn Clout</h2>${btn("again", "Try employment again " + next, false, "primary")}</div>
+ <h2>Things Mom can sew into your next polo</h2><div class="grid three">${upgrades
    .map(([name, info, max], i) => {
      const p = price(g, i);
      return `<article><b>${name} · ${g.rank[i]}/${max}</b><p>${info}</p>${btn("upgrade:" + i, g.rank[i] === max ? "Max rank" : "$" + p.cash + " + " + p.clout + " Clout", g.rank[i] === max || g.cash < p.cash || g.clout < p.clout)}</article>`;
    })
    .join("")}</div></section>`;
 }
-function trait(
-  item: Item,
-  target?: Disc,
-  resistance = 0,
-  power = 1,
-  hot = false,
-) {
+function trait(item: Item, target?: Disc, resistance = 0, power = 1) {
   const t = traits[item.id],
     l = tier(item),
     m = target ? multiplier(item, target) : 1;
-  return `<div class="trait ${hot ? "hot" : ""}">${badge(t.discType)} <b>${l.name}</b> · Lv. ${item.level}<div>${t.effect} ${t.effect === "amplify" ? l.power : Math.round(l.power * power)}${t.effect === "amplify" ? "% next" : ""} ${m === 1 ? "" : `<em class="${m < 1 ? "bad" : ""}">${m}× ${m === 1.5 ? "Super effective" : m === 0.7 ? "Resisted" : "Flip"}</em>`}${t.hrHeat && resistance !== 1 ? ` <span class="bad">Shadow +${Math.round(t.hrHeat * (1 - resistance))}% HR</span>` : ""}</div></div>`;
+  return `<div class="trait">${badge(t.discType)} <b>${l.name}</b> · Lv. ${item.level}<div>${t.effect} ${t.effect === "amplify" ? l.power : Math.round(l.power * power)}${t.effect === "amplify" ? "% next" : ""} ${m === 1 ? "" : `<em class="${m < 1 ? "bad" : ""}">${m}× ${m === 1.5 ? "Super effective" : m === 0.7 ? "Resisted" : "Flip"}</em>`}${t.hrHeat && resistance !== 1 ? ` <span class="bad">Shadow +${Math.round(t.hrHeat * (1 - resistance))}% HR</span>` : ""}</div></div>`;
 }
 function inventory(g: Game, selected: number) {
   const n = capacity(g),
@@ -93,8 +89,8 @@ function inventory(g: Game, selected: number) {
  <p>${starters[g.type].passive} ${[...new Set(g.owned)].map((i) => " · " + perks[i].join(" ") + (g.owned.filter((k) => k === i).length > 1 ? " ×" + g.owned.filter((k) => k === i).length : "")).join("")}</p></section>`;
 }
 function shop(g: Game) {
-  return `<section><small>${g.message}</small><div class="row"><h1>Personality Shop</h1>${btn("scout", "Scout meeting " + next, false, "primary")}</div>
- <div class="tools">${btn("roll", "Reroll $" + reroll(g), g.salary < reroll(g))}${btn("coffee", "Coffee Break · Full HP $18", g.hp === g.max || g.salary < 18)}${btn("spin", "HR PR Spin · −30% $15", !g.heat || g.heat === 100 || g.salary < 15)}</div>
+  return `<section><div class="outcome">${g.message}</div><div class="row"><h1>Buy a personality</h1>${btn("scout", "Read the room " + next, false, "primary")}</div>
+ <div class="tools">${btn("roll", "Reroll $" + reroll(g), g.salary < reroll(g))}${btn("coffee", "Cry in the car · Full HP $18", g.hp === g.max || g.salary < 18)}${btn("spin", "Bribe HR with muffins · −30% $15", !g.heat || g.heat === 100 || g.salary < 15)}</div>
  <div class="grid">${g.offers
    .map((id, i) => {
      if (!id) return "<article>Sold</article>";
@@ -104,11 +100,11 @@ function shop(g: Game) {
    })
    .join(
      "",
-   )}</div><h2>Corporate perks</h2><div class="grid two">${g.deals.map((k, i) => (k === -1 ? "<article>Sold</article>" : `<article><b>${perks[k][0]}${g.owned.includes(k) ? " · Stack" : ""}</b><p>${perks[k][1]}</p>${btn("perk:" + i, "Buy $" + perkCost, g.salary < perkCost)}</article>`)).join("") || "All perks acquired."}</div></section>`;
+   )}</div><h2>Stolen from the supply closet</h2><div class="grid two">${g.deals.map((k, i) => (k === -1 ? "<article>Sold</article>" : `<article><b>${perks[k][0]}${g.owned.includes(k) ? " · Stack" : ""}</b><p>${perks[k][1]}</p>${btn("perk:" + i, "Buy $" + perkCost, g.salary < perkCost)}</article>`)).join("") || "All perks acquired."}</div></section>`;
 }
 const bar = (x: number, max: number) =>
   `<div class="bar"><div style="width:${(100 * x) / max}%"></div></div>`;
-export function screen(g: Game, selected: number, events: BattleEvent[]) {
+export function screen(g: Game, selected: number) {
   switch (g.phase) {
     case "intro":
       return intro;
@@ -116,46 +112,51 @@ export function screen(g: Game, selected: number, events: BattleEvent[]) {
       return choose(g);
     case "home":
       return home(g);
+    case "event": {
+      const event = officeEvent(g);
+      return `<section><small>${g.message}</small><h1>${event.title}</h1><p>${event.setup}</p><div class="grid two">${event.choices.map(([type, label, , key, value], i) => btn("choice:" + i, badge(type) + " " + label + "<br>+" + (key === "salary" ? "$" + value + " salary" : value + " clout"))).join("")}</div></section>`;
+    }
     case "ceo":
-      return `<section><small>${g.message}</small><h1>You’re the CEO.</h1><p>Take an extra $500 Severance and 250 Clout, or risk it for bigger boardroom payouts.</p><div class="tools">${btn("exit", "Exit with Golden Parachute", false, "primary")}${btn("endless", "Push Endless Prestige")}</div></section>`;
+      return `<section><small>${g.message}</small><h1>You’re CEO. Mom wants a word.</h1><p>“Look at you. All those years of telling your brother what to do finally paid off.” Take an extra $500 Severance and 250 Clout, or risk it for bigger boardroom payouts.</p><div class="tools">${btn("exit", "Exit with Golden Parachute", false, "primary")}${btn("endless", "Push Endless Prestige")}</div></section>`;
   }
   const e = opponent(g.index, g.heat === 100),
-    battle = g.phase === "battle",
-    last = events[g.step - 1],
-    heat = last?.heat ?? g.heat;
+    heat = g.heat;
+  const controls = `<div class="tools">${[1, 2, 4].map((n) => btn("speed:" + n, n + "×", false, g.speed === n ? "selected" : "")).join("")}${g.phase === "battle" ? btn("skip", "Skip") : btn("battle", "Take the Meeting " + next, !active(g).length, "primary")}</div>`;
+  if (g.phase === "battle") {
+    const meter = (side: string, name: string) =>
+      `<div class="meter" id="${side}"><strong>${name}</strong><span></span><div class="bar"><div></div></div><div class="bar armor"><div></div></div></div>`;
+    return `<section class="arena">
+    <div class="meters">${meter("player", "You")}<div class="heat">HR Heat <b></b>${bar(heat, 100)}</div>${meter("enemy", e.name)}</div>
+    <canvas aria-label="Live meeting at ${companies[e.group]}"></canvas>
+    <div class="strip">${g.slots
+      .slice(0, capacity(g))
+      .map((item, i) =>
+        item
+          ? `<div class="move ${traits[item.id].discType} ${traits[item.id].isShadow ? "shadow" : ""}"><b>${traits[item.id].discType} · ${"★".repeat(item.level)}</b>${tier(item).name}</div>`
+          : `<div class="move empty">+ ${i + 1}</div>`,
+      )
+      .join("")}</div>
+    <div class="row"><strong>${e.pip ? "HR PIP" : companies[e.group].split(" ·")[0]} · <span id="turn"></span></strong>${controls}</div>
+    <details><summary>Meeting minutes · Battle log</summary><div class="log"></div></details></section>`;
+  }
   const input = fight(g);
-  const hud = `<section class="hud"><div><small>${e.pip ? "HR PIP Investigation" : g.index >= 15 ? "Endless " + (g.index - 14) : "Tier " + (e.group + 1) + "-" + ((g.index % 3) + 1) + (e.boss ? " · Boss" : "")}</small><h2>${companies[e.group]}</h2>$${wages[e.group]}/hr · ${g.wins} wins</div><div>Salary <b>$${g.salary}</b><br>Clout <b>${g.earned}</b><br>HP <b>${last?.playerHP ?? g.hp}/${g.max}</b></div><div class="heat">HR Heat ${heat}%${bar(heat, 100)}${heat === 100 ? "PIP pending" : ""}</div><div class="guide">${wheel}<div>DiSC<br>→ 1.5×<br>← 0.7×</div></div></section>`;
+  const hud = `<section class="hud"><div><small>${e.pip ? "HR PIP Investigation" : g.index >= 15 ? "Endless " + (g.index - 14) : "Tier " + (e.group + 1) + "-" + ((g.index % 3) + 1) + (e.boss ? " · Boss" : "")}</small><h2>${companies[e.group]}</h2>$${wages[e.group]}/hr · ${g.wins} wins</div><div>Salary <b>$${g.salary}</b><br>Clout <b>${g.earned}</b><br>Cred <b>${g.hp}/${g.max}</b></div><div class="heat">HR Heat ${heat}%${bar(heat, 100)}${heat === 100 ? "PIP pending" : ""}</div><div class="guide">${wheel}<div>DiSC<br>→ 1.5×<br>← 0.7×</div></div></section>`;
   if (g.phase === "shop") return hud + shop(g) + inventory(g, selected);
   function fighter(mine: boolean) {
     const type = mine ? g.type : e.type,
       items = mine ? active(g) : e.items;
-    const hp = mine ? (last?.playerHP ?? g.hp) : (last?.enemyHP ?? e.hp),
+    const hp = mine ? g.hp : e.hp,
       max = mine ? g.max : e.max;
-    const shield = mine
-      ? (last?.playerShield ?? input.player.shield)
-      : (last?.enemyShield ?? 0);
-    const hit = last && mine !== (last.actor === "player") && last.damage;
-    return `<article class="fighter"><div class="bio ${hit ? "hit" : ""}">${face(type, mine ? undefined : e.portrait)}<div><small>${mine ? "You" : e.pip ? "HR Inquisitor" : "Opponent"}</small><h2>${badge(type)} ${mine ? starters[type].name : e.name}</h2>Credibility ${hp}/${max} · Shield ${shield}${bar(hp, max)}</div></div>
- ${items.map((item, i) => trait(item, mine ? e.type : (traits[input.player.items[i % input.player.items.length]?.id]?.discType ?? g.type), mine ? input.resistance : 1, mine ? input.player.power : input.enemy.power, !!last && mine === (last.actor === "player") && i === Math.floor((last.turn - 1) / 2) % items.length)).join("")}</article>`;
+    const shield = mine ? input.player.shield : 0;
+    return `<article class="fighter"><div class="bio">${face(type, mine ? undefined : e.portrait)}<div><small>${mine ? "You" : e.role}</small><h2>${badge(type)} ${mine ? starters[type].name : e.name}</h2>Credibility ${hp}/${max} · Shield ${shield}${bar(hp, max)}</div></div>
+ ${mine ? "" : `<p>“${e.taunt}”</p>`}${items.map((item, i) => trait(item, mine ? e.type : (traits[input.player.items[i % input.player.items.length]?.id]?.discType ?? g.type), mine ? input.resistance : 1, mine ? input.player.power : input.enemy.power)).join("")}</article>`;
   }
-  const controls = `<div class="tools">${[1, 2, 4].map((n) => btn("speed:" + n, n + "×", false, g.speed === n ? "selected" : "")).join("")}${battle ? btn("skip", "Skip to result") : btn("battle", "Take the Meeting " + next, !active(g).length, "primary")}</div>`;
   return (
     hud +
-    `<section><div class="row"><h2>${battle ? "Meeting · Turn " + g.step : e.pip ? "HR PIP Investigation" : "Meeting preview"}</h2>${controls}</div>
- ${!battle && g.wins ? btn("return", "← Back to shop") : ""}
- ${battle ? `<div class="call">${last ? (last.actor === "player" ? "You" : "Rival") + " · " + tier(last.trait).name + " " + last.callout : "Meeting started"}</div>` : ""}<div class="grid two">${fighter(true)}${fighter(false)}</div>
- ${
-   battle
-     ? `<div class="log">${events
-         .slice(0, g.step)
-         .reverse()
-         .map(
-           (ev) =>
-             `<p><b>${ev.turn}. ${ev.actor === "player" ? "You" : e.name} · ${tier(ev.trait).name}</b> ${ev.callout} “${ev.banter}”</p>`,
-         )
-         .join("")}</div>`
-     : "<p>Opponent multipliers show their first cycle against your slots. Power is shown before matchups. Win within 40 rounds.</p>"
- }</section>` +
-    (battle ? "" : inventory(g, selected))
+    `<section><div class="row"><h2>${e.pip ? "HR PIP Investigation" : "Read the room"}</h2>${controls}</div>
+  ${g.wins ? btn("return", "← Back to shop") : ""}
+  <div class="grid two">${fighter(true)}${fighter(false)}</div>
+  <p>Rival multipliers preview the first cycle. Power is shown before matchups. Win within 40 rounds or HR keeps the room.</p></section>` +
+    inventory(g, selected)
   );
 }

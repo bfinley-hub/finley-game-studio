@@ -1,10 +1,11 @@
+import { dilemmas, firings } from "../data/events";
 import { perks, starters, upgrades, type Disc } from "../data/config";
 import { catalog, traits, type Item } from "../data/traits";
 import { opponent } from "../data/ladder";
 import type { BattleEvent, Input } from "./battle";
 
 export type Phase =
-  "intro" | "choose" | "scout" | "battle" | "shop" | "ceo" | "home";
+  "event" | "intro" | "choose" | "scout" | "battle" | "shop" | "ceo" | "home";
 export function fresh() {
   return {
     phase: "intro" as Phase,
@@ -71,6 +72,9 @@ export function fight(g: Game): Input {
       hp: g.hp,
       max: g.max,
       items: active(g),
+      slotIndices: g.slots
+        .slice(0, capacity(g))
+        .flatMap((item, i) => (item ? [i] : [])),
       power:
         1 +
         (g.type === "D" ? 0.1 : 0) +
@@ -184,7 +188,11 @@ export function bank(g: Game, golden = false) {
   g.message =
     (golden
       ? "Golden Parachute"
-      : "Fired by " + opponent(g.index, g.heat === 100).name) +
+      : "Fired by " +
+        opponent(g.index, g.heat === 100).name +
+        (g.heat === 100 ? " (Compliance)" : "") +
+        ". " +
+        firings[g.seed % firings.length]) +
     " · " +
     g.wins +
     " wins · +$" +
@@ -216,7 +224,9 @@ export function finish(g: Game, last: BattleEvent) {
   g.heat = pip ? 0 : last.heat;
   g.wins++;
   g.message =
-    (pip ? "PIP survived · Heat cleared" : "Meeting won") +
+    (pip
+      ? "Brenda shredded the evidence · Heat cleared"
+      : "You survived the meeting") +
     " · +$" +
     salary +
     " Salary · +" +
@@ -235,7 +245,27 @@ export function finish(g: Game, last: BattleEvent) {
   );
   g.rolls = 0;
   stock(g);
-  g.phase = !pip && g.index === 15 ? "ceo" : "shop";
+  g.phase =
+    !pip && g.index === 15
+      ? "ceo"
+      : !pip && [1, 4, 7, 10, 13].includes(g.wins)
+        ? "event"
+        : "shop";
+}
+export function officeEvent(g: Game) {
+  return dilemmas[(g.seed >>> 16) % dilemmas.length];
+}
+export function resolveEvent(g: Game, index: number) {
+  if (g.phase !== "event" || (index !== 0 && index !== 1)) return;
+  const [, , outcome, key, value] = officeEvent(g).choices[index];
+  g[key] += value;
+  g.message =
+    outcome +
+    " +" +
+    (key === "salary" ? "$" + value + " salary" : value + " clout") +
+    " · " +
+    g.message;
+  g.phase = "shop";
 }
 export function price(g: Game, i: number) {
   const cash = upgrades[i][3] * (1 + g.rank[i]);
@@ -260,9 +290,16 @@ export function restore(raw: string | null): Game {
     if (
       g &&
       Object.keys(fresh()).every((k) => Object.hasOwn(g, k)) &&
-      ["intro", "choose", "home", "battle", "shop", "scout", "ceo"].includes(
-        g.phase,
-      ) &&
+      [
+        "event",
+        "intro",
+        "choose",
+        "home",
+        "battle",
+        "shop",
+        "scout",
+        "ceo",
+      ].includes(g.phase) &&
       typeof g.message === "string" &&
       !/[<>]/.test(g.message) &&
       Object.entries(fresh()).every(

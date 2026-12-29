@@ -1,8 +1,10 @@
+import { mountArena } from "./ui/arena";
 import "@fontsource-variable/space-grotesk";
 import "@fontsource-variable/plus-jakarta-sans";
 import "./ui/style.css";
 import { GAME_TITLE, SAVE_KEY, type Disc } from "./data/config";
 import {
+  resolveEvent,
   bank,
   fight,
   finish,
@@ -26,7 +28,7 @@ const topbar = document.querySelector("header")!,
   settings = document.querySelector("dialog")!;
 let g = fresh(),
   selected = -1,
-  timer = 0,
+  stopArena: (() => void) | undefined,
   drag = -1;
 try {
   g = restore(localStorage.getItem(SAVE_KEY));
@@ -36,49 +38,58 @@ try {
 function play(kind: Parameters<typeof sound>[0]) {
   if (!g.muted) sound(kind);
 }
-function render() {
-  clearTimeout(timer);
+function save() {
   try {
     localStorage.setItem(SAVE_KEY, JSON.stringify(g));
   } catch {
     document.body.classList.add("offline");
   }
+}
+function render() {
+  save();
   topbar.innerHTML = header(g);
-  const events = g.phase === "battle" ? simulateBattle(fight(g)) : [];
-  const widths = Array.from(
-    main.querySelectorAll<HTMLElement>(".fighter .bar div"),
-    (x) => x.style.width,
-  );
-  main.innerHTML = screen(g, selected, events);
-  if (!events.length) return;
-  main.querySelectorAll<HTMLElement>(".fighter .bar div").forEach((x, i) => {
-    if (widths[i])
-      x.animate([{ width: widths[i] }, { width: x.style.width }], {
-        duration: 190,
-      });
-  });
-  if (settings.open) return;
-  timer = window.setTimeout(
+  if (g.phase === "battle" && stopArena) {
+    main
+      .querySelectorAll("button[data-action^='speed:']")
+      .forEach((b) =>
+        b.classList.toggle(
+          "selected",
+          b.getAttribute("data-action") === "speed:" + g.speed,
+        ),
+      );
+    return;
+  }
+  stopArena?.();
+  stopArena = undefined;
+  main.innerHTML = screen(g, selected);
+  if (g.phase !== "battle") return;
+  const events = simulateBattle(fight(g));
+  stopArena = mountArena(
+    main,
+    g,
+    events,
+    () => settings.open,
+    (ev) => {
+      play(
+        ev.hrHeatDelta && ev.heat === 100
+          ? "alarm"
+          : ev.multiplier === 1.5
+            ? "super"
+            : ev.multiplier < 1
+              ? "resist"
+              : "hit",
+      );
+    },
+    (step) => {
+      g.step = step;
+      save();
+    },
     () => {
-      if (g.step >= events.length) {
-        finish(g, events[events.length - 1]);
-        play(g.phase === "home" ? "fired" : "win");
-        window.scrollTo(0, 0);
-      } else {
-        const ev = events[g.step++];
-        play(
-          ev.hrHeatDelta && ev.heat === 100
-            ? "alarm"
-            : ev.multiplier === 1.5
-              ? "super"
-              : ev.multiplier < 1
-                ? "resist"
-                : "hit",
-        );
-      }
+      finish(g, events.at(-1)!);
+      play(g.phase === "home" ? "fired" : "win");
+      window.scrollTo(0, 0);
       render();
     },
-    (g.step === events.length ? 1600 : 1050) / g.speed,
   );
 }
 function act(action: string) {
@@ -88,6 +99,9 @@ function act(action: string) {
     prev = g.phase;
   if (a !== "mute" && g.phase !== "battle") play("tap");
   switch (a) {
+    case "choice":
+      resolveEvent(g, i);
+      break;
     case "mute":
       g.muted = !g.muted;
       play("tap");
