@@ -12,15 +12,14 @@ import { tier, traits, type Item } from "../data/traits";
 import {
   actions,
   status,
-  vote,
   officeName,
   perkText,
   milestones,
-  type Action,
 } from "../data/officeFloor";
 import { matchup, multiplier } from "../engine/battle";
 import {
   allies,
+  meetingTarget,
   council,
   officeEvent,
   active,
@@ -33,11 +32,25 @@ import {
   fight,
   type Game,
 } from "../engine/game";
-import { icon, bag, face, wheel } from "./art";
+import { icon, bag, face } from "./art";
 export const btn = (a: string, label: string, disabled = false, cls = "") =>
   `<button class="${cls}" data-action="${a}" ${disabled ? "disabled" : ""}>${label}</button>`;
 const next = icon("M4 12h16m-7-7 7 7-7 7");
 export function header(g: Game) {
+  if (g.phase === "floor" || g.phase === "shop") {
+    const goal = milestones[g.week];
+    return `<nav class="officeHud"><strong>${bag}<span>Culture <em>Fit</em></span></strong>
+    <div class="week">Week ${g.week}/12<small>Tier ${g.officeTier} · ${officeName(g.officeTier)}</small></div>
+    <div class="stats">
+    <b><small>Cash</small>$${g.salary}</b>
+    <b><small>Credibility</small>${g.hp}/${g.max}</b>
+    <b><small>Office control</small>${allies(g)}/5 Allies</b>
+    <b><small>HR Heat</small>${g.heat}%</b></div>
+    ${btn("shop", "Shop <span>& Loadout</span>" + (g.freeRolls ? " ★" : ""), false, "shopBtn")}
+    ${btn("walk", icon("M5 21V3l14 4-14 5", 17) + `<span>Walk to Milestone</span><b class="sr">${goal ?? "Milestone unavailable"}</b>`, !goal, goal ? "goal" : "")}
+    ${btn("mute", icon("M3 9h4l5-4v14l-5-4H3z" + (g.muted ? "M16 10l5 5m0-5-5 5" : "M16 9q3 3 0 6m3-9q6 6 0 12")) + `<span class="sr">${g.muted ? "Unmute" : "Mute"}</span>`)}
+    ${btn("settings", icon("M4 6h16M4 12h16M4 18h16") + '<span class="sr">Menu and help</span>')}</nav>`;
+  }
   return `<nav><strong>${bag}${GAME_TITLE.replace(/ (\S+)$/, " <em>$1</em>")}</strong><a href="../">← Studio</a>${btn("mute", icon("M3 9h4l5-4v14l-5-4H3z" + (g.muted ? "M16 10l5 5m0-5-5 5" : "M16 9q3 3 0 6m3-9q6 6 0 12")) + `<span class="sr">${g.muted ? "Unmute" : "Mute"} (M)</span>`)}${btn("settings", icon("M12 9a3 3 0 1 0 .01 0M10 3h4l.7 2.3 1.8 1 2.4-.5 2 3.5-1.7 1.8v2l1.7 1.7-2 3.5-2.4-.6-1.8 1L14 21h-4l-.7-2.3-1.8-1-2.4.6-2-3.5 1.7-1.7v-2L3 9.3l2-3.5 2.4.5 1.8-1z") + '<span class="sr">Settings</span>')}</nav>`;
 }
 const badge = (d: Disc) => `<b class="disc ${d}" title="${names[d]}">${d}</b>`;
@@ -98,8 +111,8 @@ function inventory(g: Game, selected: number, target: Disc) {
  <p>${starters[g.type].passive} ${[...new Set(g.owned)].map((i) => " · " + perks[i].join(" ") + (g.owned.filter((k) => k === i).length > 1 ? " ×" + g.owned.filter((k) => k === i).length : "")).join("")}</p></section>`;
 }
 function shop(g: Game, target: Disc) {
-  return `<section><div class="outcome">${g.message}</div><div class="row"><h1>Personality Shop</h1>${btn("floor", "Office floor " + next, false, "primary")}</div>
- <div class="tools">${btn("roll", "Reroll $" + reroll(g), g.salary < reroll(g))}${btn("coffee", "Cry in the car · Full HP $18", g.hp === g.max || g.salary < 18)}${btn("spin", "HR PR Spin · −30% $15", !g.heat || g.salary < 15)}</div>
+  return `<section id="offers"><h1>Personality Shop</h1>${g.message ? `<div class="outcome">${g.message}</div>` : ""}
+ <p>${g.earned} Clout · ${g.undermine} receipts</p><div class="tools">${btn("roll", "Reroll $" + reroll(g), g.salary < reroll(g))}${btn("coffee", "Cry in the car · Full HP $18", g.hp === g.max || g.salary < 18)}${btn("spin", "HR PR Spin · −30% $15", !g.heat || g.salary < 15)}</div>
  <div class="grid">${g.offers
    .map((id, i) => {
      if (!id) return "<article>Sold</article>";
@@ -113,7 +126,7 @@ function shop(g: Game, target: Disc) {
 }
 const bar = (x: number, max: number) =>
   `<div class="bar"><div style="width:${(100 * x) / max}%"></div></div>`;
-export function screen(g: Game, selected: number) {
+export function screen(g: Game) {
   switch (g.phase) {
     case "intro":
       return intro;
@@ -128,17 +141,21 @@ export function screen(g: Game, selected: number) {
     case "takeover":
       return `<section><small>Prestige ${g.prestige}</small><h1>You took over the office!</h1><b>${g.message}</b><p>Mom says your golden parachute is dry-clean only. Start fresh with your current starter and résumé, or spend your payout downstairs.</p><div class="tools">${btn("climb", "Climb to Tier " + g.officeTier + " · " + officeName(g.officeTier), false, "primary")}${btn("exit", "Mom’s Basement")}</div></section>`;
   }
+  if (g.phase !== "battle")
+    return `<canvas class="officeMap" tabindex="0" aria-label="Office floor. Walk with arrows or WASD, press E to talk."></canvas>
+  <div class="controls"><span>WASD / Arrows or Click to Walk　·　Click Coworker to Talk　·　Walk to Your Desk for Shop</span><b>Tap to walk · Tap a coworker to talk</b></div>
+  ${g.message ? `<div class="result">${g.message}</div>` : ""}<div id="overlay"></div>`;
   const input = fight(g),
     e = input.enemy,
     heat = g.heat;
   const callouts = input.cameos
     .map((c) => `<div class="${c.kind}">${c.name} · ${c.text}</div>`)
     .join("");
-  const controls = `<div class="tools">${[1, 2, 4].map((n) => btn("speed:" + n, n + "×", false, g.speed === n ? "selected" : "")).join("")}${g.phase === "battle" ? btn("skip", "Skip") : btn("battle", (e.boss ? "Face " + e.name : "Go Talk to Them") + " " + next, !active(g).length, "primary")}</div>`;
-  if (g.phase === "battle") {
-    const meter = (side: string, name: string) =>
-      `<div class="meter" id="${side}"><strong>${name}</strong><span></span><div class="bar"><div></div></div><div class="bar armor"><div></div></div></div>`;
-    return `<section class="arena">
+  const controls = `<div class="tools">${[1, 2, 4].map((n) => btn("speed:" + n, n + "×", false, g.speed === n ? "selected" : "")).join("")}${btn("skip", "Skip")}</div>`;
+
+  const meter = (side: string, name: string) =>
+    `<div class="meter" id="${side}"><strong>${name}</strong><span></span><div class="bar"><div></div></div><div class="bar armor"><div></div></div></div>`;
+  return `<section class="arena">
     <div class="meters">${meter("player", "You")}<div class="heat">HR Heat <b></b>${bar(heat, 100)}</div>${meter("enemy", e.name)}</div>
     <canvas aria-label="Live meeting at ${officeName(g.officeTier)}"></canvas>
     <div class="strip">${g.slots
@@ -151,79 +168,74 @@ export function screen(g: Game, selected: number) {
       .join("")}</div>
     <div class="row"><strong>Week ${g.week} · <span id="turn"></span></strong>${controls}</div>
     <div class="shouts">${callouts}</div><details><summary>Meeting minutes · Battle log</summary><div class="log"></div></details></section>`;
-  }
-  const count = allies(g);
-  const hud = `<section class="control"><div class="row"><div><small>Tier ${g.officeTier} · ${officeName(g.officeTier)}</small><h2>Week ${g.week} / 12</h2></div>
- <div><b>${count} / 5 Allies</b> · ${count >= 5 ? "Floor controlled" : "Floor control"}${bar(Math.min(5, count), 5)}</div>
- <div class="heat">HR Heat ${heat}%${bar(heat, 100)}</div>
- <div><b>$${g.salary}</b> Salary · ${g.earned} Clout<br>${g.hp}/${g.max} Credibility</div>
- ${g.phase === "shop" ? btn("floor", "← Office Floor") : btn("shop", "Personality Shop" + (g.freeRolls ? " · Free roll!" : ""))}</div>
- <div class="timeline">${Object.entries(milestones)
-   .map(
-     ([n, title]) =>
-       `<div class="${+n < g.week ? "past" : +n === Math.ceil(g.week / 3) * 3 ? "due" : ""}">${+n < g.week ? "✓ " : ""}Wk ${n} · ${title}</div>`,
-   )
-   .join("")}</div></section>`;
+}
+export function overlay(
+  g: Game,
+  selected: number,
+  id?: string,
+  tallyOpen = false,
+) {
+  const e = fight(g).enemy;
   if (g.phase === "shop")
-    return hud + shop(g, e.type) + inventory(g, selected, e.type);
+    return `<aside class="drawer" aria-label="Shop and loadout"><div class="row"><b>$${g.salary}</b>${btn("loadout", "Loadout")}${btn("offers", "Shop")}${btn("floor", "Close ×")}</div>${inventory(g, selected, e.type)}${shop(g, e.type)}</aside>`;
+  if (!id) return "";
+  const npc = g.coworkers.find((c) => c.id === id);
+  const target = g.week === 9 ? "brenda" : meetingTarget(g).id;
+  const boss = e.boss && id === target;
+  const d = boss ? e.type : (npc?.type ?? "C");
+  const name = boss ? e.name : (npc?.name ?? "HR Brenda");
+  const r = npc?.relationship ?? 0;
+  const state = status(r);
+  const counter = types.find((t) => matchup(t, d) === 1.5);
   const ballots = council(g);
   const tally = e.council
     ? `<div class="ballots"><div class="row"><b class="KEEP">${ballots.keep} KEEP</b><b>${ballots.abstain} ABSTAIN</b><b class="FIRE">${ballots.fire} FIRE</b></div>
  ${ballots.ballots.map((c) => `<div class="ballot">${face(c.type, c.spriteIndex)}${badge(c.type)}<b>${c.name}</b><span class="${status(c.relationship)}">${c.relationship}</span><b class="${c.vote}">${c.vote === "UNDECIDED" ? "ABSTAIN" : c.vote}</b></div>`).join("")}</div>`
     : "";
-  const board = e.boss
-    ? ""
-    : `<div class="desks">${g.coworkers
-        .map((c, i) => {
-          const r = c.relationship,
-            k = status(r);
-          return btn(
-            "desk:" + i,
-            `<div class="who">${face(c.type, c.spriteIndex)}<div><strong>${badge(c.type)} ${c.name}</strong>${c.role}</div></div>
- <div class="bond"><span style="left:${50 + Math.min(0, r / 2)}%;width:${Math.abs(r) / 2}%;background:${r < 0 ? "#ff8585" : "var(--mint)"}"></span></div>
- <div class="row"><span class="pill ${k}">${k === "vendetta" ? "☠ " : ""}${k} ${r > 0 ? "+" : ""}${r}</span><span class="${vote(r)}">${vote(r)}</span></div>`,
-            false,
-            "desk " + (i === g.target ? "selected" : ""),
-          );
-        })
-        .join("")}
- <div class="desk guide">${wheel}<div>1.5× forward<br>0.7× reverse<br>Ally at +40</div></div></div>`;
-  const plan = actions[g.action];
-  const options = `<div class="plans">${(Object.keys(actions) as Action[])
-    .map((key) => {
-      const a = actions[key];
-      return btn(
+
+  const options = Object.entries(actions)
+    .map(([key, a]) =>
+      btn(
         "plan:" + key,
-        `<b>${a.name}</b> ${a.label}<span>+${a.heat}% HR</span>`,
-        false,
-        key === g.action ? "selected" : "",
-      );
-    })
-    .join("")}</div>
- <p><b>Win</b> · ${plan.win > 0 ? "+" : ""}${plan.win} relationship · ${g.action === "charm" ? "+10 recovery" : g.action === "backstab" ? "2.2× pay & clout, free roll and +15% power next week" : "1.3× pay & clout, −8% boss power (max −32%)"}<br><b>Lose</b> · ${plan.loss} relationship · −${plan.cost} Cred · +${plan.lossHeat}% HR</p>`;
-  const counter = types.find((d) => matchup(d, e.type) === 1.5)!;
-  const brief = `<aside class="brief"><div class="who">${face(e.type, e.art)}<div><h2>${badge(e.type)} ${e.name}</h2>“${e.quip}”</div></div>
- <p>${e.hp} Cred · ${Math.round(e.power * 100)}% Power · Weak to ${badge(counter)}<br>${e.items.map((t) => tier(t).name + " ★" + t.level).join(" / ")}</p>
- <div class="hint">Your loadout · ${
-   active(g)
-     .map(
-       (t) =>
-         traits[t.id].discType +
-         " " +
-         traits[t.id].effect +
-         " " +
-         multiplier(t, e.type) +
-         "×",
-     )
-     .join(" · ") || "Equip a trait"
- }</div>
- ${e.boss ? `<p>Lose this meeting and you’re fired. Each ally brings +4 Shield, +3% Power and their perk. Five allies add 20 Shield.${e.council ? " Heat adds " + heat / 2 + "% HR Power." : ""}</p><div class="shouts">${callouts}</div>` : `<p class="ally">Ally perk · ${perkText[g.coworkers[g.target].allyPerk]}</p>${options}`}
- <p>You · ${input.player.shield} Shield · ${Math.round(input.player.power * 100)}% Power</p>${controls}</aside>`;
-  return (
-    hud +
-    `<section class="floor">${g.message ? `<div class="outcome">${g.message}</div>` : ""}
- <div class="row"><h2>${e.boss ? milestones[g.week] : "Office Floor"}</h2><b>${e.council ? "Mandatory Culture Review" : e.boss ? "Mandatory meeting" : "Pick one coworker this week"} · ${g.undermine} receipts</b></div>
- <div class="layout ${e.boss && !e.council ? "boss" : ""}">${e.council ? tally : e.boss ? "" : board}${brief}</div></section>` +
-    inventory(g, selected, e.type)
-  );
+        `<b>${a.name} / ${a.label}</b>
+ <span>Win　${a.win > 0 ? "+" : ""}${a.win} bond · +${a.heat}% heat · ${a.pay}× pay</span>
+ <span>Lose　${a.loss} bond · +${a.lossHeat}% heat · −${a.cost} HP</span>`,
+        !active(g).length,
+        key,
+      ),
+    )
+    .join("");
+  const vote = boss && e.council && !tallyOpen;
+  return `<aside class="brief ${boss ? "confront" : ""}" aria-label="Coworker">
+ <div class="row"><div class="who">${face(d, boss ? e.art : (npc?.spriteIndex ?? 15))}<div><strong>${badge(d)} ${name}</strong>${npc?.role ?? "Human Resources"}</div></div>${btn("close", "Close ×")}</div>
+ ${
+   npc
+     ? `<div class="bond"><span style="left:${50 + Math.min(0, r / 2)}%;width:${Math.abs(r) / 2}%;background:${r < 0 ? "#ff8585" : "var(--mint)"}"></span></div>
+ <div class="row"><b class="pill ${state}">${state === "vendetta" ? "☠ " : ""}${state} ${r > 0 ? "+" : ""}${r}</b><b class="ally">Ally perk · ${perkText[npc.allyPerk]}</b></div>`
+     : ""
+ }
+ <p>“${boss ? e.quip : (npc?.quip ?? "Did you file Form 4B to request Form 4B?")}”</p>
+ ${boss || (npc && !e.boss) ? `<p>${e.hp} Cred · ${e.items.map((item) => tier(item).name + " ★" + item.level).join(" / ")}</p>` : ""}
+ ${
+   boss || npc
+     ? `<div class="hint">Weak to ${counter} · Your traits　${
+         active(g)
+           .map((t) => traits[t.id].discType + " " + multiplier(t, d) + "×")
+           .join(" / ") || "Equip a trait"
+       }</div>`
+     : ""
+ }
+ ${
+   boss
+     ? `<h2>${milestones[g.week]}</h2>
+ ${tallyOpen ? tally : ""}
+ <p>${Math.round(e.power * 100)}% Power · Lose and you’re fired.${e.council ? " Heat adds " + g.heat / 2 + "% HR Power." : ""}</p>
+ ${btn(vote ? "tally" : "battle", vote ? "Confront HR · View council votes" : "Milestone confrontation · Face " + name, !vote && !active(g).length, "primary")}`
+     : e.boss
+       ? `<p>Mandatory meeting · ${milestones[g.week]}</p>${btn("walk", "Walk to Milestone", false, "goal")}`
+       : npc
+         ? `<div class="plans">${options}</div>`
+         : ""
+ }
+ ${btn("shop", "Edit Loadout")}</aside>`;
 }

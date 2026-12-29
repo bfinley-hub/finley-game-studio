@@ -119,21 +119,24 @@ export function council(g: Game) {
 export function allies(g: Game) {
   return g.coworkers.filter((c) => status(c.relationship) === "ally").length;
 }
+export function meetingTarget(g: Game) {
+  const { week, coworkers: team } = g;
+  const rival = team.reduce((a, b) =>
+    a.relationship <= b.relationship ? a : b,
+  );
+  return week === 3
+    ? rival
+    : week === 6
+      ? team.find((c) => c.id === "dale")!
+      : week === 12
+        ? team.find((c) => c.id === "vance")!
+        : team[g.target];
+}
 export function fight(g: Game) {
   const { week, officeTier: tier, coworkers: team } = g;
   const boss = !!milestones[week],
     isCouncil = week === 9;
-  const rival = team.reduce((a, b) =>
-    a.relationship <= b.relationship ? a : b,
-  );
-  const target =
-    week === 3
-      ? rival
-      : week === 6
-        ? team.find((c) => c.id === "dale")!
-        : week === 12
-          ? team.find((c) => c.id === "vance")!
-          : team[g.target];
+  const target = meetingTarget(g);
   const ceo = week === 12 && tier > 1;
   const hp = Math.round(
     (36 + week * 7 + (boss ? week * 5 : 0)) * (1 + 0.12 * (tier - 1)),
@@ -165,9 +168,9 @@ export function fight(g: Game) {
     quip: isCouncil
       ? "Your vibes are under review."
       : week === 3
-        ? rival.relationship >= 0
+        ? target.relationship >= 0
           ? "Suspiciously well-liked!"
-          : rival.grudgeQuip
+          : target.grudgeQuip
         : week === 6
           ? "You flipped my whole team!"
           : week === 12
