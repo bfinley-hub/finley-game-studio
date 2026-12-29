@@ -1,0 +1,143 @@
+:root {
+  font-family:"Nunito Variable",sans-serif;
+  color:#183f36;
+  background:#f7f7ed;
+  font-weight:750;
+  --green:#127451;
+  --border:#dce5d8;
+  --display:"Fredoka Variable",sans-serif;
+}
+* {box-sizing:border-box}
+body,h1,h2,p {margin:0}
+body {padding-bottom:36px}
+button,input {font:inherit;color:inherit;border:0;background:none;padding:0}
+button,summary {cursor:pointer}
+button,.tip,header .wrap,nav,.brand,#tools,.hud,footer,.stats,.progress,.card small,form {
+  display:flex;align-items:center;gap:9px
+}
+button {justify-content:center;border-radius:14px;transition:background .15s,transform .15s}
+button:hover {background:#e7f1e5}
+button:active {transform:translateY(1px)}
+button:disabled {opacity:.5;cursor:default}
+:focus-visible {outline:3px solid #e39a15;outline-offset:2px}
+svg {flex:none}
+.wrap {width:min(1100px,94%);margin:auto}
+header {background:#fffef8;border-bottom:1px solid var(--border)}
+header .wrap {min-height:82px;justify-content:space-between;width:min(1200px,94%)}
+.brand {font:650 32px var(--display);letter-spacing:-1px;color:#11573e;white-space:nowrap}
+nav {gap:4px}
+nav button,#sound,#profile,footer button {padding:12px 16px;font-weight:850}
+nav button {color:#546c63;border-radius:24px}
+nav [aria-current],.primary {background:var(--green);color:white}
+nav [aria-current]:hover,.primary:hover {background:#0d5e41}
+#sound,#profile,footer button {border:1px solid #d5e0d4;background:#fffef9;box-shadow:0 2px #e2e8dc}
+#sound {border-radius:50%;padding:11px}
+#profile {padding:5px 12px 5px 6px;border-radius:25px;gap:8px}
+#profile span:nth-child(2) {max-width:100px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.avatar,.emblem,.progress span {display:grid;place-items:center;border-radius:50%;flex:none}
+.avatar {background:#ffda82;color:#70431e;width:32px;height:32px;font:600 19px var(--display);text-transform:uppercase}
+#profile svg,#choose span+span svg {width:16px}
+#sound:hover,#profile:hover,footer button:hover,.card:hover {background:#f0f6e8;border-color:#9eba9f}
+.hud {justify-content:space-between;margin:30px 4px 19px}
+#choose {font:600 29px var(--display);text-align:left;gap:13px}
+#choose span+span svg {margin-left:9px;vertical-align:middle}
+.emblem {width:53px;height:53px;background:#ffda78;box-shadow:inset 0 -3px #efbf5f}
+.emblem svg {width:30px;height:30px;stroke:#22493b;fill:#fb6348}
+#choose small,.card span,.tip,p {font:750 16px "Nunito Variable",sans-serif;color:#597168}
+#choose small {display:block;margin-top:1px}
+.stats {gap:0;text-align:center}
+.stats div {min-width:106px;font-size:13px;text-transform:uppercase;letter-spacing:1.1px;font-weight:900;color:#5e7468}
+.stats div+div {border-left:1px solid #d4dfd1}
+.stats b {display:block;font:600 28px var(--display);color:#173f34;letter-spacing:0;margin-top:1px}
+.stats small {font-size:18px;color:#758b7c}
+.stats div:last-child b {color:var(--green)}
+.board,.card,dialog,table,details {border:1px solid #d7e1d5;background:#fffef9;border-radius:24px;box-shadow:0 4px #dee6d9,0 10px 28px #153a3010}
+.board {padding:10px}
+.field {position:relative;overflow:hidden;border-radius:17px;isolation:isolate}
+canvas {display:block;width:100%;aspect-ratio:1100/510}
+.field canvas {touch-action:none;cursor:crosshair}
+footer {padding:16px 9px 8px;gap:12px}
+.tip {margin-right:auto;padding-left:6px}
+.tip svg {color:var(--green)}
+footer button {font-size:15px;padding:10px 15px;min-height:44px}
+kbd {font:800 12px "Nunito Variable";border:1px solid #d4dfd1;border-radius:5px;padding:1px 5px;color:#62766a}
+.progress {margin:26px auto 0;justify-content:center;gap:12px}
+.progress span {width:30px;height:30px;background:#e6ebdf;color:#607568;font-size:14px;font-weight:900}
+.progress .current {background:var(--green);color:white;outline:2px solid #bdd8bc;outline-offset:2px}
+.progress .played {background:#ccedb6;color:#247545}
+h1,h2,.card strong {font:600 30px var(--display)}
+h1 {font-size:36px;margin:28px 0 20px}
+h2 {font-size:24px;margin:24px 0 10px}
+.grid {display:grid;grid-template-columns:1fr 1fr;gap:24px}
+.card {align-items:flex-start;flex-direction:column;padding:10px 10px 18px;gap:4px}
+.card canvas {border-radius:15px;margin-bottom:8px}
+.card :is(strong,span,small) {margin-left:10px}
+.card strong {font-size:24px}
+.card small {margin-top:6px;color:var(--green);font-size:15px}
+table {border-spacing:0;width:100%;overflow:hidden;margin:16px 0;text-align:left;border-radius:16px}
+th,td {padding:12px 18px;overflow-wrap:anywhere}
+th {background:#e6f1de}
+tr+tr td {border-top:1px solid var(--border)}
+details {padding:16px;margin:12px 0;border-radius:12px}
+summary {color:var(--green)}
+dialog {width:min(380px,94%);color:inherit;padding:26px;max-height:85dvh}
+dialog::backdrop {background:#102e27a1}
+dialog h2,.result h2 {margin:0 0 14px}
+dialog button,.primary {padding:12px;width:100%}
+#close {float:right;width:auto;padding:6px}
+.player {justify-content:flex-start;overflow-wrap:anywhere}
+.player svg {margin-left:auto}
+form {margin-top:14px}
+input {border:1px solid #b2c6b7;border-radius:12px;padding:11px;min-width:0;width:100%}
+form button.primary {width:auto;padding-inline:20px}
+dialog p {margin:15px 0}
+.result {position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);text-align:center;background:#fffef9;padding:24px;border-radius:20px;box-shadow:0 6px 24px #163e3433;min-width:220px}
+.result h2 {color:var(--green);font-size:32px;margin-bottom:6px}
+.result button,.result p {margin-top:12px}
+#warning:not(:empty) {padding:12px;text-align:center;color:#8b4e21}
+@media(max-width:1030px){
+  nav button {padding:11px;font-size:14px;gap:6px}
+  .brand {font-size:26px;gap:4px}
+  .brand svg {width:42px}
+}
+@media(max-width:900px){
+  header .wrap {flex-wrap:wrap;padding:7px 0 10px;gap:6px}
+  nav {order:3;width:100%;justify-content:center}
+  nav button {flex:1;max-width:180px}
+  .stats div {min-width:80px}
+  .tip {font-size:14px}
+  footer {gap:6px;padding-inline:0}
+  footer button {font-size:14px;padding:8px}
+  kbd {display:none}
+}
+@media(max-width:740px){
+  .hud {flex-direction:column;margin:14px 0;gap:12px}
+  .emblem {width:34px;height:34px}
+  .emblem svg {width:20px}
+  #choose {font-size:22px;gap:7px}
+  #choose small {display:inline;margin-left:10px;font-size:14px}
+  .stats {width:100%}
+  .stats div {flex:1;min-width:0;font-size:11px}
+  .stats b {font-size:22px}
+  footer {flex-wrap:wrap;padding:10px 4px 6px;gap:10px}
+  .tip {width:100%;justify-content:center;padding:0}
+  footer button {flex:1}
+  .progress {gap:6px}
+  .progress span {width:26px;height:26px}
+  .grid {grid-template-columns:1fr}
+  th,td {padding:10px 5px;font-size:13px}
+  .board {padding:6px}
+  nav button {flex-direction:column;font-size:12px;padding:6px 3px;gap:3px;border-radius:12px}
+}
+@media(max-width:600px) and (orientation:portrait){
+  .field {width:min(89vw,29dvh);margin:auto;aspect-ratio:510/1100}
+  .field canvas {width:215.686275%;transform-origin:top left;transform:rotate(-90deg) translateX(-100%)}
+  .board {width:fit-content;min-width:min(100%,340px);margin:auto}
+  #profile span:nth-child(2) {max-width:clamp(0px,100vw - 324px,98px)}
+  .tip {font-size:13px}
+  .progress {margin-top:16px}
+  #choose {font-size:20px}
+}
+@media(orientation:landscape) and (max-height:500px) {
+  .field {max-width:197dvh;margin:auto}
+}
