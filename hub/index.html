@@ -4,6 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#0b1020" />
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230b1020'/%3E%3Ccircle cx='16' cy='16' r='9' fill='%2322c55e'/%3E%3C/svg%3E" />
     <title>Finley Game Studio</title>
     <style>
       :root {
@@ -33,7 +34,7 @@
         background:
           radial-gradient(circle at 15% 15%, rgba(34, 197, 94, 0.14), transparent 38%),
           radial-gradient(circle at 85% 20%, rgba(168, 85, 247, 0.16), transparent 40%),
-          radial-gradient(circle at 50% 90%, rgba(59, 130, 246, 0.12), transparent 45%),
+          radial-gradient(circle at 50% 90%, rgba(245, 158, 11, 0.14), transparent 45%),
           linear-gradient(180deg, var(--bg) 0%, #070b16 100%);
         display: flex;
         flex-direction: column;
@@ -41,7 +42,7 @@
 
       .wrap {
         width: 100%;
-        max-width: 1040px;
+        max-width: 1120px;
         margin: 0 auto;
         padding: 40px 20px 64px;
         flex: 1;
@@ -124,6 +125,13 @@
         position: relative;
       }
 
+      .banner-mmo {
+        background:
+          radial-gradient(circle at 82% 24%, rgba(251, 191, 36, 0.38), transparent 44%),
+          radial-gradient(circle at 20% 80%, rgba(220, 38, 38, 0.28), transparent 48%),
+          linear-gradient(135deg, #1c1917 0%, #44403c 48%, #78350f 100%);
+      }
+
       .banner-golf {
         background:
           radial-gradient(circle at 80% 30%, rgba(250, 204, 21, 0.32), transparent 45%),
@@ -202,9 +210,9 @@
       }
 
       .tag-new {
-        background: rgba(168, 85, 247, 0.2);
-        color: #e9d5ff;
-        border-color: rgba(192, 132, 252, 0.4);
+        background: rgba(245, 158, 11, 0.22);
+        color: #fde68a;
+        border-color: rgba(251, 191, 36, 0.45);
       }
 
       .cta {
@@ -227,12 +235,17 @@
         transform: translateY(-1px);
       }
 
+      .cta-mmo {
+        background: linear-gradient(135deg, #fbbf24, #d97706);
+      }
+
       .cta-golf {
         background: linear-gradient(135deg, #4ade80, #22c55e);
       }
 
       .cta-disc {
-        background: linear-gradient(135deg, #facc15, #f59e0b);
+        background: linear-gradient(135deg, #c084fc, #a855f7);
+        color: #ffffff;
       }
 
       footer {
@@ -265,8 +278,34 @@
 
       <main class="grid">
         <article class="card">
+          <div class="banner banner-mmo">
+            <span class="game-num">Game #3 · New</span>
+            <div class="banner-title">Ironvale</div>
+            <div class="banner-icon" aria-hidden="true">
+              <svg viewBox="0 0 48 48" width="40" height="40" fill="none">
+                <path d="M24 6 L39 12 V24 C39 33 32 39 24 42 C16 39 9 33 9 24 V12 Z" fill="rgba(251,191,36,0.22)" stroke="#fbbf24" stroke-width="2.5" />
+                <path d="M24 13 L28 24 L24 34 L20 24 Z" fill="#fef3c7" />
+              </svg>
+            </div>
+          </div>
+          <div class="body">
+            <p class="desc">
+              Classic medieval fantasy 2D top-down open-world MMO demo. Roam 4 seamless zones as a Warrior, Ranger, or
+              Mage — complete quests, mine ore, forge gear at the anvil, and dodge Warden Malakor's boss slams.
+            </p>
+            <div class="tags">
+              <span class="tag tag-new">2D Open-World MMO</span>
+              <span class="tag">3 Classes · 12 Skills</span>
+              <span class="tag">4 Seamless Zones</span>
+              <span class="tag">Mining &amp; Forging</span>
+            </div>
+            <a class="cta cta-mmo" href="./ironvale/">Play Ironvale →</a>
+          </div>
+        </article>
+
+        <article class="card">
           <div class="banner banner-disc">
-            <span class="game-num">Game #2 · New</span>
+            <span class="game-num">Game #2</span>
             <div class="banner-title">Culture Fit</div>
             <div class="banner-icon" aria-hidden="true">
               <svg viewBox="0 0 48 48" width="40" height="40" fill="none">
@@ -284,7 +323,7 @@
               weaponize Shadow Traits, survive HR PIP ambushes, and auto-battle from Pub-Mart ($12/hr) to Wall Street CEO.
             </p>
             <div class="tags">
-              <span class="tag tag-new">DiSC Auto-Battler</span>
+              <span class="tag">DiSC Auto-Battler</span>
               <span class="tag">28 Evolving Traits</span>
               <span class="tag">5-Tier Ladder</span>
               <span class="tag">Roguelike Prestige</span>

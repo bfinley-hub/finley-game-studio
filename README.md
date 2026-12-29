@@ -25,6 +25,15 @@ A DiSC-assessment corporate auto-battler roguelike with incremental prestige:
 - **5-tier corporate ladder + Endless Prestige:** Climb 15 encounters from *Pub-Mart* ($12/hr) through Call Center, Middle Management, and Executive/VP to the *Wall Street CEO*, then exit with a Golden Parachute or push Endless Prestige
 - **Personality Shop & Mom's Basement meta-progression:** Buy/reroll/merge traits, equip 12 passive Corporate Perks, cool down HR Heat, and bank Severance $ & LinkedIn Clout for permanent Resume upgrades
 
+### 3. Ironvale (`games/ironvale/`)
+**Play:** https://bfinley-hub.github.io/finley-game-studio/ironvale/
+
+A classic medieval fantasy 2D top-down open-world MMO single-player demo with an authoritative-server-ready simulation boundary (`src/sim/`):
+- **4 seamless connected zones (96×96 tilemap):** *Ironvale Village* (safe hub, campfire healing/respawn, NPCs, wandering adventurers, anvil/forge), *Whispering Woods* (Lv. 1–3 Timber Wolves & Forest Bandits), *Redrock Quarry* (Lv. 3–5 Kobold Miners, Stone Golems, Copper & Iron Ore Veins), and *Ashen Keep* (Lv. 5–7 Skeletal Guards & elite boss *Warden Malakor* with telegraphed AoE slam rings)
+- **3 classic MMO classes (12 abilities):** *Warrior* (Heroic Strike, Shield Bash stun, Whirlwind AoE, Battle Shout), *Ranger* (Quick Shot, Frost Arrow slow, Volley AoE, Evasive Roll), and *Mage* (Fireball, Frost Nova root, Arcane Bolt, Mana Shield / Blink)
+- **Quests, Mining & Blacksmithing:** 5 progressive quests with classic overhead `!` / `?` markers, harvestable ore veins with cast bars and respawn timers, forgeable weapons/shields/armor/rings, merchant vendor, loot rarities, and `localStorage` auto-save
+- **MMO-ready architecture:** Pure DOM-free world simulation in `games/ironvale/src/sim/` driven by `PlayerIntent` commands (see `games/ironvale/ARCHITECTURE.md`)
+
 ## Arcade Hub (`hub/`)
 
 `hub/index.html` is the static root landing page deployed to GitHub Pages with launch cards for all studio games.
@@ -33,18 +42,19 @@ A DiSC-assessment corporate auto-battler roguelike with incremental prestige:
 
 ```bash
 # Run Mini Links
-cd games/mini-links
-npm install && npm run dev
+cd games/mini-links && npm install && npm run dev
 
 # Run Culture Fit
-cd games/culture-fit
-npm install && npm run dev
+cd games/culture-fit && npm install && npm run dev
+
+# Run Ironvale
+cd games/ironvale && npm install && npm run dev
 ```
 
 ## Verify & Build
 
 ```bash
-# In either games/mini-links or games/culture-fit:
+# In any games/<slug>/ directory:
 npm run typecheck
 npm test
 npm run build
