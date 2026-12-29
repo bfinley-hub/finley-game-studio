@@ -34,6 +34,15 @@ A classic medieval fantasy 2D top-down open-world MMO single-player demo with an
 - **Quests, Mining & Blacksmithing:** 5 progressive quests with classic overhead `!` / `?` markers, harvestable ore veins with cast bars and respawn timers, forgeable weapons/shields/armor/rings, merchant vendor, loot rarities, and `localStorage` auto-save
 - **MMO-ready architecture:** Pure DOM-free world simulation in `games/ironvale/src/sim/` driven by `PlayerIntent` commands (see `games/ironvale/ARCHITECTURE.md`)
 
+### 4. Rainbow Unicorn Dash (`games/unicorn-dash/`)
+**Play:** https://bfinley-hub.github.io/finley-game-studio/unicorn-dash/
+
+A joyful, kid-friendly Robot Unicorn Attack–inspired endless side-scrolling runner built for desktop, iPad, and phone:
+- **Two modes:** *Little Kid Mode* (default — gentle speed, wide cloud-meadow islands, and bouncy **Rainbow Cloud Rescue** with zero game over) and *Classic 3-Wish Mode* (escalating speed, 3 Wishes per run, combo streaks, and saved Wish 1/2/3 totals & Best Score)
+- **3 unicorn styles:** *Robot Silver*, *Cotton Candy*, and *Starlight* — illustrated animated unicorns with fluttering double-jump wings, flowing manes, and lush rainbow ribbon trails
+- **Two-button / two-zone controls:** Jump / Double-Jump (with hold-to-float, coyote time, and jump buffering) and Rainbow Dash to smash through **Giant Crystal Stars** and catch **Fluttering Fairies** under a starry twilight sky with **leaping sparkling dolphins**
+- **Original Web Audio synth-pop & SFX:** Synthesized 80s dreamy synth-pop soundtrack and magical sound effects with a one-tap mute toggle (`M`) and zero external CDN assets
+
 ## Arcade Hub (`hub/`)
 
 `hub/index.html` is the static root landing page deployed to GitHub Pages with launch cards for all studio games.
@@ -49,6 +58,9 @@ cd games/culture-fit && npm install && npm run dev
 
 # Run Ironvale
 cd games/ironvale && npm install && npm run dev
+
+# Run Rainbow Unicorn Dash
+cd games/unicorn-dash && npm install && npm run dev
 ```
 
 ## Verify & Build

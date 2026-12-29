@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#321779" />
+  </head>
+  <body>
+    <canvas id="scene"></canvas>
+    <main id="menu">
+      <h1><canvas id="logo" width="1520" height="480"></canvas></h1>
+      <section id="styles" aria-label="Choose your unicorn"></section>
+      <section id="modes" aria-label="Choose your mode">
+        <button data-testid="mode-little-kid" id="kid">
+          <span class="raincloud"></span
+          ><span>Little Kid Mode<small>No Game Over!</small></span>
+        </button>
+        <button data-testid="mode-classic" id="classic">
+          <span class="stars">★<b>★</b>★</span>Classic 3-Wish Mode
+        </button>
+      </section>
+      <button class="play" id="play" data-testid="play-button">
+        <i></i>PLAY
+      </button>
+    </main>
+    <div id="hud" hidden>
+      <div id="stats">
+        <strong data-testid="hud-score" id="score"></strong
+        ><span id="counts"></span>
+      </div>
+      <div id="badge"></div>
+      <button data-testid="jump-button" class="action" id="jump">⬆ JUMP</button>
+      <button data-testid="dash-button" class="action" id="dash">DASH ➤</button>
+    </div>
+    <section id="result" hidden></section>
+    <nav>
+      <button
+        id="home"
+        hidden
+        data-testid="home-button"
+        aria-label="Home / Switch Unicorn"
+      >
+        <svg viewBox="0 0 32 32">
+          <path d="M2 15L16 3L30 15H26V28H19V19H13V28H6V15Z" />
+        </svg>
+      </button>
+      <button id="mute" data-testid="mute-button">
+        <svg viewBox="0 0 32 32">
+          <path d="M3 12H9L17 5V27L9 20H3Z" />
+          <path
+            id="waves"
+            fill="none"
+            stroke-width="3"
+            d="M21 11Q25 16 21 21M25 7Q33 16 25 25"
+          />
+        </svg>
+      </button>
+    </nav>
+    <script type="module" src="./src/main.ts"></script>
+  </body>
+</html>
