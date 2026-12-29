@@ -1,71 +1,71 @@
-import type { Mode } from "../data/config";
-import { modes } from "../data/config";
+import { modes, type Mode } from "../data/config";
 import type { Run } from "./types";
 
-export const boosts: Record<
-  Mode,
-  {
-    initial: number;
-    extra: number;
-    max: number;
-    ramp: number;
-    maxRamp: number;
-    duration: number;
-    fade: number;
-    cap: number;
-  }
-> = {
-  "little-kid": {
-    initial: 50,
-    extra: 15,
-    max: 80,
-    ramp: 0,
-    maxRamp: 0,
-    duration: 2.6,
-    fade: 1,
-    cap: 285,
-  },
-  classic: {
-    initial: 95,
-    extra: 35,
-    max: 180,
-    ramp: 10,
-    maxRamp: 60,
-    duration: 3.2,
-    fade: 1,
-    cap: 640,
-  },
+export const boosts: Record<Mode, { step: number; max: number; cap: number }> = {
+  "little-kid": { step: 0.25, max: 5, cap: modes["little-kid"].speed * 5 },
+  classic: { step: 0.25, max: 6, cap: modes.classic.speed * 6 },
 };
 
-export function boostAmount(r: Run) {
-  if (r.boostTime <= 0) return 0;
-  const f = Math.min(1, r.boostTime / boosts[r.mode].fade);
-  return r.surge * f * f * (3 - 2 * f);
+export function safeMultiplier(mode: Mode, value: number) {
+  if (!Number.isFinite(value)) return 1;
+  return Math.max(1, Math.min(boosts[mode].max, value));
 }
 
 export function runningSpeed(r: Run) {
-  const cfg = modes[r.mode];
-  const base = Math.min(cfg.max, cfg.speed + r.x * 0.009) + r.starRamp;
-  return Math.min(boosts[r.mode].cap, base + boostAmount(r));
+  return modes[r.mode].speed * safeMultiplier(r.mode, r.speedMultiplier);
+}
+
+/** Vertical motion speeds up while preserving the height of every jump. */
+export function jumpPace(mode: Mode, multiplier: number) {
+  const m = safeMultiplier(mode, multiplier);
+  return Math.pow(m, mode === "little-kid" ? 0.28 : 0.34);
+}
+
+/** Matches island lengths and gaps to the horizontal length of a jump. */
+export function terrainScale(mode: Mode, multiplier: number) {
+  const m = safeMultiplier(mode, multiplier);
+  return m / jumpPace(mode, m);
 }
 
 export function smashBoost(r: Run) {
   const b = boosts[r.mode];
-  r.starRamp = Math.min(b.maxRamp, r.starRamp + b.ramp);
-  const current = boostAmount(r);
-  r.surge =
-    r.boostTime > 0
-      ? Math.min(b.max, Math.max(b.initial, current + b.extra))
-      : b.initial;
-  r.boostTime = b.duration;
+  const before = jumpPace(r.mode, r.speedMultiplier);
+  r.speedMultiplier = Math.min(
+    b.max,
+    Math.round((safeMultiplier(r.mode, r.speedMultiplier) + b.step) * 100) / 100,
+  );
+  const ratio = jumpPace(r.mode, r.speedMultiplier) / before;
+  r.vy *= ratio;
+  r.hold /= ratio;
   r.speed = runningSpeed(r);
 }
 
 export function boostIntensity(r: Run) {
-  if (r.phase !== "playing" || r.boostTime <= 0) return 0;
-  const b = boosts[r.mode];
-  return Math.min(
-    1,
-    (boostAmount(r) / b.initial) * (r.mode === "little-kid" ? 0.72 : 1),
-  );
+  if (r.phase !== "playing") return 0;
+  const m = safeMultiplier(r.mode, r.speedMultiplier);
+  return Math.min(1, Math.max(0, (m - 1) / 3));
+}
+
+/** Extra travel points on top of distance points, which already grow with speed. */
+export function bonusScoreRate(r: Run) {
+  const m = safeMultiplier(r.mode, r.speedMultiplier);
+  return (modes[r.mode].speed / 8) * m * (m - 1) * 0.25;
+}
+
+export function formatMultiplier(m: number) {
+  return (Math.round(m * 100) / 100).toFixed(2).replace(/0$/, "") + "x";
+}
+
+export function musicTempo(multiplier: number) {
+  const m = Number.isFinite(multiplier) ? Math.max(1, multiplier) : 1;
+  return 1 + 0.45 * Math.min(1, (m - 1) / 4);
+}
+
+export function dashDuration(r: Run) {
+  return 0.265 + 0.045 * (safeMultiplier(r.mode, r.speedMultiplier) - 1);
+}
+
+export function dashCooldown(r: Run) {
+  const m = safeMultiplier(r.mode, r.speedMultiplier);
+  return Math.max(0.3, 0.78 / Math.sqrt(m));
 }

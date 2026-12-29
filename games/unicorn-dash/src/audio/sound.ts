@@ -1,4 +1,5 @@
 import type { Cue } from "../engine/types";
+import { musicTempo } from "../engine/boost";
 const hz = (key: number) => 440 * 2 ** ((key - 69) / 12);
 const chords = [
   [50, 57, 61, 66],
@@ -22,6 +23,11 @@ export class Sound {
   private next = 0;
   private step = 0;
   muted = false;
+  private targetTempo = 1;
+  private tempo = 1;
+  setSpeed(multiplier: number) {
+    this.targetTempo = musicTempo(multiplier);
+  }
   unlock() {
     if (!window.AudioContext) return;
     if (!this.ctx) {
@@ -70,6 +76,9 @@ export class Sound {
     const now = this.ctx!.currentTime;
     if (this.next < now) this.next = now + 0.015;
     while (this.next < now + 0.16) {
+      this.tempo += (this.targetTempo - this.tempo) * 0.16;
+      if (Math.abs(this.targetTempo - this.tempo) < 0.001) this.tempo = this.targetTempo;
+      const tempo = this.tempo;
       const i = this.step % 8,
         bar = Math.floor(this.step / 8) % 8,
         chord = chords[bar % 4],
@@ -84,18 +93,18 @@ export class Sound {
         this.tone(
           time,
           hz(chord[[0, 1, 0, 2, 0, 1, 3, 1][i]] - 12),
-          0.33,
+          0.33 / tempo,
           0.095,
           "triangle",
         );
-        this.tone(time + 0.129, hz(chord[(i + 1) % 4] + 12), 0.25, 0.037);
+        this.tone(time + 0.129 / tempo, hz(chord[(i + 1) % 4] + 12), 0.25 / tempo, 0.037);
         const lead = melody[bar][i];
         if (lead) {
-          this.tone(time, hz(lead), 0.43, 0.074, "triangle");
-          this.tone(time + 0.39, hz(lead), 0.44, 0.021);
+          this.tone(time, hz(lead), 0.43 / tempo, 0.074, "triangle");
+          this.tone(time + 0.39 / tempo, hz(lead), 0.44 / tempo, 0.021);
         }
       }
-      this.next += 60 / 114 / 2;
+      this.next += 60 / (114 * tempo) / 2;
       this.step++;
     }
   }

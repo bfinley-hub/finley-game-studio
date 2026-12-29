@@ -9,6 +9,7 @@ import { load, save } from "./engine/save";
 import { start, tick, STEP, total, nextWish } from "./engine/simulation";
 import { jump, dash } from "./engine/physics";
 import type { Run } from "./engine/types";
+import { formatMultiplier } from "./engine/boost";
 const canvas = get("scene") as HTMLCanvasElement,
   c = canvas.getContext("2d")!;
 const sky = new BiomeSky(),
@@ -67,6 +68,7 @@ function mute() {
 }
 get("mute").onclick = mute;
 const fmt = (n: number) => n.toLocaleString("en-US");
+let shownMultiplier = 1;
 function hud(r: Run) {
   const set = (id: string, value: string) => {
     if (get(id).textContent !== value) get(id).textContent = value;
@@ -79,6 +81,30 @@ function hud(r: Run) {
       ? "Wish " + (r.wishes.length + 1) + " " + "★".repeat(3 - r.wishes.length)
       : "🌈 ☁️",
   );
+  const m = r.speedMultiplier;
+  const meter = get("speed-multiplier");
+  const tier = m >= 5 ? 5 : m >= 4 ? 4 : m >= 3 ? 3 : m >= 2 ? 2 : 1;
+  set("speed-multiplier", (m >= 4 ? "🚀 " : "⚡ ") + formatMultiplier(m) + (m >= 4 ? " WARP!" : m >= 2 ? " ZOOM!" : ""));
+  meter.dataset.tier = String(tier);
+  if (m !== shownMultiplier) {
+    if (m > shownMultiplier && typeof meter.animate === "function") {
+      const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      meter.getAnimations?.().forEach((a) => a.cancel());
+      if (!reduced) {
+        const anchor = window.matchMedia("(max-aspect-ratio: 4/5)").matches ? "" : "translateX(-50%) ";
+        meter.animate(
+          [
+            { transform: anchor + "scale(1)" },
+            { transform: anchor + "scale(1.22)", offset: 0.35 },
+            { transform: anchor + "scale(1)" },
+          ],
+          { duration: 360, easing: "ease-out" },
+        );
+      }
+    }
+    shownMultiplier = m;
+  }
+  sound.setSpeed(m);
   get("dash").classList.toggle("cool", r.cooldown > 0);
 }
 function screens() {
@@ -90,6 +116,7 @@ function screens() {
 }
 function play() {
   art = new GameArt();
+  shownMultiplier = 1;
   if (run?.phase === "between") nextWish(run);
   else run = start(prefs.mode, Math.floor(Math.random() * 4294967296));
   screens();
@@ -98,9 +125,11 @@ function play() {
 get("play").onclick = play;
 get("home").onclick = () => {
   run = undefined;
+  sound.setSpeed(1);
   screens();
 };
 function celebrate(r: Run) {
+  sound.setSpeed(1);
   const end = r.phase === "summary";
   if (end && total(r) > prefs.bestScore) {
     prefs.bestScore = total(r);
@@ -184,16 +213,19 @@ document.addEventListener("visibilitychange", () => {
 });
 let previous = performance.now(),
   time = 0,
+  dolphinTime = 0,
   accumulator = 0;
 function frame(now: number) {
   const dt = Math.min(0.1, (now - previous) / 1000);
   previous = now;
-  if (Math.floor((time + dt) / 5 + 0.37) > Math.floor(time / 5 + 0.37))
+  const dolphinStep = dt * (run?.phase === "playing" ? run.speedMultiplier : 1);
+  if (Math.floor((dolphinTime + dolphinStep) / 5 + 0.37) > Math.floor(dolphinTime / 5 + 0.37))
     if (!run || biomeAt(run.x, run.mode).weights[1] > .5)
       sound.effect("dolphin");
+  dolphinTime += dolphinStep;
   time += dt;
   const r = run;
-  sky.render(c, innerWidth, innerHeight, time, r?.x ?? time * 42, !r, r?.mode ?? prefs.mode);
+  sky.render(c, innerWidth, innerHeight, time, r?.x ?? time * 42, !r, r?.mode ?? prefs.mode, r?.speedMultiplier ?? 1);
   if (!r) preview(time);
   else {
     if (r.phase === "playing") {

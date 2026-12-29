@@ -392,3 +392,69 @@ svg {
     font-size: 22rem;
   }
 }
+
+#speed-multiplier {
+  position: absolute;
+  left: 50%;
+  top: calc(max(12px, env(safe-area-inset-top)) + clamp(40px, 6vmin, 55px));
+  transform: translateX(-50%);
+  padding: .12em .65em .16em;
+  border: 3px solid #fff;
+  border-radius: 999px;
+  background: linear-gradient(110deg, #6036c5, #a236ce);
+  color: #fff;
+  font: 700 clamp(27px, 5.4vmin, 48px)/1.15 Fredoka, sans-serif;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  text-shadow: 0 3px 0 #351361, 0 0 8px #351361aa;
+  box-shadow: 0 5px 0 #421c83bb, 0 0 18px #ffffff66;
+  z-index: 2;
+}
+#speed-multiplier[data-tier="2"] {
+  background: linear-gradient(110deg, #e52e78, #df6b16, #c333b5, #e52e78);
+  background-size: 300% 100%;
+  box-shadow: 0 5px 0 #8b246b, 0 0 23px #ffda65cc;
+  animation: multiplier-glow 1.6s linear infinite;
+}
+#speed-multiplier[data-tier="3"] {
+  background: linear-gradient(110deg, #e62d88, #7650ed, #008fae, #d54a36, #e62d88);
+  background-size: 300% 100%;
+  border-color: #fff59c;
+  box-shadow: 0 5px 0 #521c89, 0 0 28px 4px #ff80e5bb;
+  animation: multiplier-glow 1.1s linear infinite;
+}
+#speed-multiplier[data-tier="4"],
+#speed-multiplier[data-tier="5"] {
+  background: linear-gradient(110deg, #3520c8, #ad20bf, #006fca, #be246d, #3520c8);
+  background-size: 300% 100%;
+  border-color: #b7ffff;
+  box-shadow: 0 5px 0 #30116c, 0 0 32px 7px #6deaffbb;
+  animation: multiplier-glow .7s linear infinite;
+}
+@keyframes multiplier-glow {
+  from { background-position: 0% 50%; }
+  to { background-position: 100% 50%; }
+}
+@media (max-aspect-ratio: 4/5) {
+  #speed-multiplier {
+    top: 103px;
+    left: auto;
+    right: 12px;
+    transform: none;
+    font-size: clamp(27px, 8vw, 40px);
+  }
+}
+@media (max-height: 500px) and (orientation: landscape) {
+  #speed-multiplier {
+    top: max(12px, env(safe-area-inset-top));
+    font-size: 27px;
+  }
+  #badge {
+    top: 59px;
+    padding: .1em .6em;
+    font-size: 15px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #speed-multiplier { animation: none !important; }
+}

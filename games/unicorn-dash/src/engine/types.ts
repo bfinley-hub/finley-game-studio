@@ -17,12 +17,14 @@ export interface World {
   end: number;
   level: number;
   index: number;
+  multiplier: number;
 }
 export type Cue =
   "jump" | "wings" | "dash" | "star" | "fairy" | "rescue" | "wish" | "dolphin";
 export interface Effect extends Point {
   kind: Cue;
   label?: string;
+  multiplier?: number;
 }
 export interface Run extends Point {
   mode: Mode;
@@ -31,9 +33,10 @@ export interface Run extends Point {
   wishes: number[];
   events: Effect[];
   speed: number;
-  boostTime: number;
-  surge: number;
-  starRamp: number;
+  speedMultiplier: number;
+  travelBonus: number;
+  dashBuffer: number;
+  dashChain: boolean;
   vy: number;
   ground: boolean;
   wings: boolean;

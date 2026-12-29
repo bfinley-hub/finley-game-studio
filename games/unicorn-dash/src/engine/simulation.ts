@@ -1,7 +1,14 @@
 import { modes, type Mode } from "../data/config";
-import { createWorld, extend } from "./generator";
-import { move } from "./physics";
-import { smashBoost, runningSpeed } from "./boost";
+import { adaptWorld, createWorld, extend } from "./generator";
+import { dash, move } from "./physics";
+import {
+  smashBoost,
+  runningSpeed,
+  jumpPace,
+  bonusScoreRate,
+  safeMultiplier,
+  formatMultiplier,
+} from "./boost";
 import type { Run } from "./types";
 export function start(mode: Mode, seed = 42): Run {
   const world = createWorld(seed);
@@ -15,9 +22,10 @@ export function start(mode: Mode, seed = 42): Run {
     x: 0,
     y: 0,
     speed: modes[mode].speed,
-    boostTime: 0,
-    surge: 0,
-    starRamp: 0,
+    speedMultiplier: 1,
+    travelBonus: 0,
+    dashBuffer: 0,
+    dashChain: false,
     vy: 0,
     ground: true,
     wings: false,
@@ -38,7 +46,7 @@ export function start(mode: Mode, seed = 42): Run {
     fairyTime: 0,
   };
 }
-export const score = (r: Run) => Math.floor(r.x / 8) + r.bonus;
+export const score = (r: Run) => Math.floor(r.x / 8 + r.travelBonus) + r.bonus;
 export const total = (r: Run) =>
   r.wishes.reduce((a, b) => a + b, 0) + (r.phase === "playing" ? score(r) : 0);
 export function nextWish(r: Run) {
@@ -59,29 +67,45 @@ function collision(r: Run) {
   r.events.push({ kind: "rescue", x: r.x, y: r.y });
   r.shield = 1.65;
   r.rescue = 0.9;
-  r.dash = r.hold = r.cooldown = r.coyote = 0;
-  r.boostTime = r.surge = 0;
+  r.dash = r.hold = r.cooldown = r.coyote = r.dashBuffer = 0;
+  r.dashChain = false;
+  // Rainbow Cloud Rescue preserves the multiplier accumulated during this run.
   r.speed = runningSpeed(r);
   r.ground = r.wings = false;
   // Above the highest main path even when starting deep in a gap.
-  r.vy = r.y > 60 ? -850 : -610;
+  r.vy = (r.y > 60 ? -850 : -610) * jumpPace(r.mode, r.speedMultiplier);
 }
 export const STEP = 1 / 120;
 export function tick(r: Run) {
   if (r.phase !== "playing") return;
-  extend(r.world, r.mode, r.x);
+  extend(r.world, r.mode, r.x, r.speedMultiplier);
+  if (r.dashBuffer > 0 && r.cooldown <= 0 && (r.dash <= 0 || r.dashChain)) dash(r);
+  const previousX = r.x;
+  const previousY = r.y;
   move(r, STEP);
+  r.travelBonus += bonusScoreRate(r) * STEP;
   const items = r.world.items;
   for (let i = items.length - 1; i >= 0; i--) {
     const item = items[i];
-    if (item.x < r.x - 65) {
+    const m = safeMultiplier(r.mode, r.speedMultiplier);
+    const generous = item.kind === "star" && r.dash > 0;
+    const rx =
+      item.kind === "star"
+        ? 56 + (generous ? 12 * (m - 1) + (r.mode === "little-kid" && m > 1 ? 12 : 0) : 0)
+        : 43;
+    const ry =
+      item.kind === "star"
+        ? 65 + (generous ? 7 * (m - 1) + (r.mode === "little-kid" && m > 1 ? 10 : 0) : 0)
+        : 53;
+    if (item.x < r.x - Math.max(65, rx)) {
       items.splice(i, 1);
       continue;
     }
-    if (
-      Math.abs(item.x - r.x) > (item.kind === "star" ? 56 : 43) ||
-      Math.abs(item.y - r.y + 40) > (item.kind === "star" ? 65 : 53)
-    )
+    // Sweep across this tick's travel so fast runs cannot skip pickups.
+    const nearX = Math.max(previousX, Math.min(r.x, item.x));
+    const fraction = r.x > previousX ? (nearX - previousX) / (r.x - previousX) : 1;
+    const nearY = previousY + (r.y - previousY) * fraction;
+    if (Math.abs(item.x - nearX) > rx || Math.abs(item.y - nearY + 40) > ry)
       continue;
     const { x, y, kind } = item;
     items.splice(i, 1);
@@ -96,7 +120,12 @@ export function tick(r: Run) {
     if (kind === "star") {
       r.stars++;
       smashBoost(r);
+      adaptWorld(r.world, r.mode, r.x, r.speedMultiplier);
+      extend(r.world, r.mode, r.x, r.speedMultiplier);
       r.cooldown = 0;
+      r.dashChain = true;
+      if (r.speedMultiplier > 1)
+        r.dash = Math.max(r.dash, 0.16 + 0.025 * (r.speedMultiplier - 1));
       r.starCombo = r.starTime ? r.starCombo + 1 : 1;
       r.starTime = 6;
       points = 500 * r.starCombo;
@@ -109,19 +138,29 @@ export function tick(r: Run) {
       label = "+" + points + (r.fairyCombo > 1 ? " ×" + r.fairyCombo : "");
     }
     r.bonus += points;
-    r.events.push({ kind, x, y, label });
+    r.events.push(
+      kind === "star"
+        ? { kind, x, y, label, multiplier: r.speedMultiplier }
+        : { kind, x, y, label },
+    );
   }
   if (r.y > 130) collision(r);
+  const k = jumpPace(r.mode, r.speedMultiplier);
   for (const key of [
     "hold",
     "buffer",
     "dash",
     "cooldown",
+    "dashBuffer",
     "shield",
     "rescue",
     "starTime",
     "fairyTime",
-    "boostTime",
   ] as const)
-    r[key] = Math.max(0, r[key] - STEP);
+    r[key] = Math.max(0, r[key] - STEP * (key === "hold" || key === "rescue" ? k : 1));
+  if (r.dash <= 0) r.dashChain = false;
+}
+
+export function multiplierCallout(m: number) {
+  return formatMultiplier(m) + (m >= 3 ? " WARP!" : "!");
 }

@@ -57,7 +57,7 @@ export const styles: Record<UnicornStyleId, Palette> = {
 export const modes = {
   "little-kid": {
     speed: 205,
-    max: 205,
+    max: 1025,
     width: 820,
     gap: 65,
     coyote: 0.18,
@@ -65,7 +65,7 @@ export const modes = {
   },
   classic: {
     speed: 285,
-    max: 440,
+    max: 1710,
     width: 620,
     gap: 110,
     coyote: 0.14,

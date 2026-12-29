@@ -342,12 +342,24 @@ export class Layer {
 export class BiomeSky {
   private rainbow=new Sky();
   private layer=new Layer();
+  private animation?: number;
+  private previous=0;
   private draw(index:number,c:C,w:number,h:number,t:number,d:number) {
     if(index===0) cupcakeSky(c,w,h,t,d);
-    else if(index===1) this.rainbow.render(c,w,h,t,d,false);
+    else if(index===1) {
+      this.rainbow.render(c,w,h,t,d,false);
+      const u=Math.min(h,w*1.05);
+      each(w,u*.48,d*.16,(x,k)=>{
+        puff(c,x,h*(.12+rand(k+140)*.43),(u/1100)*(.55+rand(k+20)*.65),"#fff5ff70");
+      });
+    }
     else spaceSky(c,w,h,t,d);
   }
-  render(c:C,w:number,h:number,t:number,d:number,menu:boolean,mode:Mode) {
+  render(c:C,w:number,h:number,t:number,d:number,menu:boolean,mode:Mode,multiplier=1) {
+    if(this.animation===undefined)this.animation=t;
+    else this.animation+=Math.max(0,t-this.previous)*(menu?1:multiplier);
+    this.previous=t;
+    t=this.animation;
     const weights=biomeAt(menu?0:d,mode).weights;
     const active=weights.map((a,i)=>({a,i})).filter(v=>v.a>0);
     const first=active[0];

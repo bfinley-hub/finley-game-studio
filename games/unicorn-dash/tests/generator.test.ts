@@ -1,3 +1,4 @@
+import { jumpPace, terrainScale } from "../src/engine/boost";
 import { it, expect } from "vitest";
 import { modes } from "../src/data/config";
 import { createWorld, extend } from "../src/engine/generator";
@@ -51,28 +52,36 @@ for (const mode of ["little-kid", "classic"] as const) {
             next = base[i],
             gap = next.x - prev.x - prev.width;
           const r = start(mode);
-          // Aim for the first 80 units of meadow with a short tap.
+          r.speedMultiplier = offset ? (mode === "classic" ? 6 : 5) : 1;
+          const scale = terrainScale(mode, r.speedMultiplier);
+          const testGap = gap * scale;
+          const testWidth = next.width * scale;
+          // Aim for the first part of the next island with a short tap.
           const lead = Math.max(
             0,
-            0.85 * (offset ? modes[mode].max : modes[mode].speed) - gap - 80,
+            (0.85 * modes[mode].speed * r.speedMultiplier) /
+              jumpPace(mode, r.speedMultiplier) -
+              testGap -
+              80 * scale,
           );
           r.x = offset;
           r.y = prev.y;
-          const x = offset + lead + gap;
+          const x = offset + lead + testGap;
           r.world.islands = [
-            { ...prev, x: offset + lead - prev.width },
-            { ...next, x },
+            { ...prev, x: offset + lead - prev.width * scale, width: prev.width * scale },
+            { ...next, x, width: testWidth },
           ];
           r.world.items = [
-            { kind: "star", x: x + next.width * 0.56, y: next.y - 38 },
+            { kind: "star", x: x + testWidth * 0.56, y: next.y - 38 },
           ];
           r.world.end = offset + 3000;
+          r.world.multiplier = r.speedMultiplier;
           jump(r);
           r.held = false;
           for (let j = 0; j < 1 / STEP && !r.ground; j++) tick(r);
           expect(r.ground).toBe(true);
           expect(r.x).toBeGreaterThan(x);
-          expect(r.x).toBeLessThan(x + 180);
+          expect(r.x).toBeLessThan(x + 180 * scale);
           expect(r.shield).toBe(0);
           expect(r.phase).toBe("playing");
         }
@@ -80,13 +89,15 @@ for (const mode of ["little-kid", "classic"] as const) {
     },
   );
 }
-it("classic speed rises to a cap", () => {
+it("classic speed stays at its base without stars and only rises through the multiplier", () => {
   const r = start("classic");
-  const initial = r.speed;
+  r.world.islands = [{ x: -100, y: 0, width: 100000, upper: false }];
+  r.world.items = [];
+  r.world.end = 100000;
   r.x = 5000;
   tick(r);
-  expect(r.speed).toBeGreaterThan(initial);
-  r.x = 50000;
+  expect(r.speed).toBe(modes.classic.speed);
+  r.speedMultiplier = 6;
   tick(r);
-  expect(r.speed).toBe(modes.classic.max);
+  expect(r.speed).toBe(modes.classic.speed * 6);
 });
