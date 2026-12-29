@@ -1,0 +1,330 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#0b1020" />
+    <title>Finley Game Studio</title>
+    <style>
+      :root {
+        --bg: #0b1020;
+        --bg-accent: #131b33;
+        --card: rgba(20, 28, 52, 0.88);
+        --card-border: rgba(148, 163, 184, 0.2);
+        --text: #f1f5f9;
+        --muted: #94a3b8;
+        --green: #22c55e;
+        --emerald: #10b981;
+        --amber: #f59e0b;
+        --red: #ef4444;
+        --blue: #3b82f6;
+        --purple: #a855f7;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        min-height: 100vh;
+        font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        color: var(--text);
+        background:
+          radial-gradient(circle at 15% 15%, rgba(34, 197, 94, 0.14), transparent 38%),
+          radial-gradient(circle at 85% 20%, rgba(168, 85, 247, 0.16), transparent 40%),
+          radial-gradient(circle at 50% 90%, rgba(59, 130, 246, 0.12), transparent 45%),
+          linear-gradient(180deg, var(--bg) 0%, #070b16 100%);
+        display: flex;
+        flex-direction: column;
+      }
+
+      .wrap {
+        width: 100%;
+        max-width: 1040px;
+        margin: 0 auto;
+        padding: 40px 20px 64px;
+        flex: 1;
+      }
+
+      header {
+        text-align: center;
+        margin-bottom: 44px;
+      }
+
+      .badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        padding: 6px 14px;
+        border-radius: 999px;
+        background: rgba(59, 130, 246, 0.14);
+        border: 1px solid rgba(96, 165, 250, 0.3);
+        color: #93c5fd;
+        font-size: 0.78rem;
+        font-weight: 700;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        margin-bottom: 16px;
+      }
+
+      .dot {
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: var(--green);
+        box-shadow: 0 0 10px var(--green);
+      }
+
+      h1 {
+        margin: 0 0 12px;
+        font-size: clamp(2.1rem, 5vw, 3.2rem);
+        letter-spacing: -0.03em;
+        line-height: 1.08;
+      }
+
+      .subtitle {
+        margin: 0 auto;
+        max-width: 600px;
+        color: var(--muted);
+        font-size: 1.05rem;
+        line-height: 1.55;
+      }
+
+      .grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+        gap: 24px;
+      }
+
+      .card {
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        border-radius: 22px;
+        background: var(--card);
+        border: 1px solid var(--card-border);
+        overflow: hidden;
+        box-shadow: 0 20px 50px rgba(0, 0, 0, 0.35);
+        transition: transform 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
+      }
+
+      .card:hover {
+        transform: translateY(-4px);
+        border-color: rgba(226, 232, 240, 0.34);
+        box-shadow: 0 26px 60px rgba(0, 0, 0, 0.48);
+      }
+
+      .banner {
+        height: 148px;
+        padding: 20px 24px;
+        display: flex;
+        align-items: flex-end;
+        justify-content: space-between;
+        position: relative;
+      }
+
+      .banner-golf {
+        background:
+          radial-gradient(circle at 80% 30%, rgba(250, 204, 21, 0.32), transparent 45%),
+          linear-gradient(135deg, #065f46 0%, #15803d 55%, #047857 100%);
+      }
+
+      .banner-disc {
+        background:
+          radial-gradient(circle at 20% 25%, rgba(239, 68, 68, 0.35), transparent 45%),
+          radial-gradient(circle at 85% 30%, rgba(59, 130, 246, 0.35), transparent 45%),
+          linear-gradient(135deg, #1e1b4b 0%, #312e81 55%, #4c1d95 100%);
+      }
+
+      .game-num {
+        position: absolute;
+        top: 16px;
+        left: 20px;
+        font-size: 0.75rem;
+        font-weight: 800;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        padding: 4px 10px;
+        border-radius: 999px;
+        background: rgba(15, 23, 42, 0.55);
+        color: #e2e8f0;
+        border: 1px solid rgba(255, 255, 255, 0.16);
+      }
+
+      .banner-icon {
+        width: 64px;
+        height: 64px;
+        border-radius: 16px;
+        background: rgba(15, 23, 42, 0.42);
+        border: 1px solid rgba(255, 255, 255, 0.18);
+        display: grid;
+        place-items: center;
+        flex-shrink: 0;
+      }
+
+      .banner-title {
+        font-size: 1.65rem;
+        font-weight: 800;
+        letter-spacing: -0.02em;
+        text-shadow: 0 2px 12px rgba(0, 0, 0, 0.35);
+      }
+
+      .body {
+        padding: 22px 24px 24px;
+        display: flex;
+        flex-direction: column;
+        gap: 16px;
+        flex: 1;
+      }
+
+      .desc {
+        margin: 0;
+        color: #cbd5e1;
+        font-size: 0.96rem;
+        line-height: 1.55;
+      }
+
+      .tags {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+      }
+
+      .tag {
+        font-size: 0.76rem;
+        font-weight: 600;
+        padding: 4px 10px;
+        border-radius: 999px;
+        background: rgba(148, 163, 184, 0.12);
+        color: #cbd5e1;
+        border: 1px solid rgba(148, 163, 184, 0.18);
+      }
+
+      .tag-new {
+        background: rgba(168, 85, 247, 0.2);
+        color: #e9d5ff;
+        border-color: rgba(192, 132, 252, 0.4);
+      }
+
+      .cta {
+        margin-top: auto;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        padding: 12px 18px;
+        border-radius: 12px;
+        font-weight: 700;
+        font-size: 0.96rem;
+        text-decoration: none;
+        color: #0b1020;
+        transition: filter 0.15s ease, transform 0.15s ease;
+      }
+
+      .cta:hover {
+        filter: brightness(1.08);
+        transform: translateY(-1px);
+      }
+
+      .cta-golf {
+        background: linear-gradient(135deg, #4ade80, #22c55e);
+      }
+
+      .cta-disc {
+        background: linear-gradient(135deg, #facc15, #f59e0b);
+      }
+
+      footer {
+        text-align: center;
+        padding: 20px;
+        color: var(--muted);
+        font-size: 0.84rem;
+        border-top: 1px solid rgba(148, 163, 184, 0.12);
+      }
+
+      footer a {
+        color: #93c5fd;
+        text-decoration: none;
+      }
+
+      footer a:hover {
+        text-decoration: underline;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <header>
+        <div class="badge"><span class="dot"></span> Finley Game Studio Arcade</div>
+        <h1>Finley Game Studio</h1>
+        <p class="subtitle">
+          Handcrafted browser games built for desktop and mobile — zero installs, instant play, local saves.
+        </p>
+      </header>
+
+      <main class="grid">
+        <article class="card">
+          <div class="banner banner-disc">
+            <span class="game-num">Game #2 · New</span>
+            <div class="banner-title">Culture Fit</div>
+            <div class="banner-icon" aria-hidden="true">
+              <svg viewBox="0 0 48 48" width="40" height="40" fill="none">
+                <circle cx="24" cy="24" r="18" stroke="rgba(255,255,255,0.22)" stroke-width="2" />
+                <circle cx="24" cy="10" r="6" fill="#ef4444" />
+                <circle cx="38" cy="24" r="6" fill="#22c55e" />
+                <circle cx="24" cy="38" r="6" fill="#eab308" />
+                <circle cx="10" cy="24" r="6" fill="#3b82f6" />
+              </svg>
+            </div>
+          </div>
+          <div class="body">
+            <p class="desc">
+              Mom kicked you out of the basement with a wrinkled polo and a free DiSC quiz. Build a personality loadout,
+              weaponize Shadow Traits, survive HR PIP ambushes, and auto-battle from Pub-Mart ($12/hr) to Wall Street CEO.
+            </p>
+            <div class="tags">
+              <span class="tag tag-new">DiSC Auto-Battler</span>
+              <span class="tag">28 Evolving Traits</span>
+              <span class="tag">5-Tier Ladder</span>
+              <span class="tag">Roguelike Prestige</span>
+            </div>
+            <a class="cta cta-disc" href="./culture-fit/">Play Culture Fit →</a>
+          </div>
+        </article>
+
+        <article class="card">
+          <div class="banner banner-golf">
+            <span class="game-num">Game #1</span>
+            <div class="banner-title">Mini Links</div>
+            <div class="banner-icon" aria-hidden="true">
+              <svg viewBox="0 0 48 48" width="40" height="40" fill="none">
+                <circle cx="24" cy="36" r="6" fill="#0f172a" />
+                <line x1="24" y1="36" x2="24" y2="10" stroke="#f8fafc" stroke-width="3" stroke-linecap="round" />
+                <path d="M24 10 L38 15 L24 20 Z" fill="#facc15" />
+                <circle cx="15" cy="35" r="4" fill="#ffffff" />
+              </svg>
+            </div>
+          </div>
+          <div class="body">
+            <p class="desc">
+              Tactile browser mini-golf with slingshot drag-to-aim physics, slopes, sand traps, water hazards, boost pads,
+              spinning windmills, player profiles, course records, and a family leaderboard.
+            </p>
+            <div class="tags">
+              <span class="tag">36 Holes</span>
+              <span class="tag">4 Courses</span>
+              <span class="tag">Touch &amp; Mouse</span>
+              <span class="tag">Leaderboard</span>
+            </div>
+            <a class="cta cta-golf" href="./mini-links/">Play Mini Links →</a>
+          </div>
+        </article>
+      </main>
+    </div>
+
+    <footer>
+      Built by Ben Finley · <a href="https://github.com/bfinley-hub/finley-game-studio">GitHub Repo</a>
+    </footer>
+  </body>
+</html>

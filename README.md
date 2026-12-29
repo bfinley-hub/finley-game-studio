@@ -2,27 +2,49 @@
 
 Ben Finley's personal browser game studio — a clean monorepo for building, testing, and shipping polished arcade web games with Codex CLI.
 
+**Live Arcade Hub:** https://bfinley-hub.github.io/finley-game-studio/
+
 ## Games
 
 ### 1. Mini Links (`games/mini-links/`)
+**Play:** https://bfinley-hub.github.io/finley-game-studio/mini-links/
+
 A tactile browser mini-golf game inspired by [Mini Links](https://minilinks.games/):
 - **4 themed 9-hole courses (36 handcrafted holes):** *Meadow Classic*, *Timber Trail*, *Lakeside Loop*, and *Windmill Alley*
 - **Physics & hazards:** Slingshot drag-to-aim with power meter and aim guide, wall/bumper reflections, slopes/ramps, sand traps, water hazards, moving windmill blades & sliding gates, boost pads, and realistic cup capture / lip-out physics
-- **Family-ready scoring & leaderboard:** Local player switcher (Ben, Mallory, kids, or custom players), hole-by-hole scorecards with badges (Hole-in-One, Eagle, Birdie, Par, Bogey), course records, and a Player Leaderboard ranked by average score vs. par across best rounds
+- **Family-ready scoring & leaderboard:** Local player switcher (Ben, Mallory, kids, or custom players), hole-by-hole scorecards, course records, and a Player Leaderboard
 - **Web Audio SFX & responsive UI:** Synthesized sound effects with mute toggle, desktop mouse + mobile touch controls
+
+### 2. Culture Fit (`games/culture-fit/`)
+**Play:** https://bfinley-hub.github.io/finley-game-studio/culture-fit/
+
+A DiSC-assessment corporate auto-battler roguelike with incremental prestige:
+- **Opening hook:** Mom kicks you out of the basement with a wrinkled polo and a free online DiSC quiz — pick 1 of 4 starter archetypes (*Alpha Sales Bro [D]*, *Overcaffeinated Charmer [I]*, *Quiet Quitter [S]*, *Spreadsheet Gremlin [C]*)
+- **DiSC elemental wheel:** **D > S > I > C > D** (1.5x Super Effective / 0.7x Resisted) with an always-visible HUD matchup wheel
+- **28 evolving Personality Traits (16 Normal + 12 Shadow):** Merge duplicates up to Lv. 3; weaponize high-risk Shadow Traits (*Credit Thief*, *Gaslight*, *Weaponized Incompetence*, *Passive-Aggressive Reply-All*, and more) while managing **HR Heat (0–100%)** and surviving ambush **HR PIP Investigations**
+- **5-tier corporate ladder + Endless Prestige:** Climb 15 encounters from *Pub-Mart* ($12/hr) through Call Center, Middle Management, and Executive/VP to the *Wall Street CEO*, then exit with a Golden Parachute or push Endless Prestige
+- **Personality Shop & Mom's Basement meta-progression:** Buy/reroll/merge traits, equip 12 passive Corporate Perks, cool down HR Heat, and bank Severance $ & LinkedIn Clout for permanent Resume upgrades
+
+## Arcade Hub (`hub/`)
+
+`hub/index.html` is the static root landing page deployed to GitHub Pages with launch cards for all studio games.
 
 ## Quick Start
 
 ```bash
+# Run Mini Links
 cd games/mini-links
-npm install
-npm run dev
+npm install && npm run dev
+
+# Run Culture Fit
+cd games/culture-fit
+npm install && npm run dev
 ```
 
 ## Verify & Build
 
 ```bash
-cd games/mini-links
+# In either games/mini-links or games/culture-fit:
 npm run typecheck
 npm test
 npm run build
