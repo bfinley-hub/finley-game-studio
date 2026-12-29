@@ -1,37 +1,42 @@
 let context: AudioContext | undefined;
-export function unlock() {
+
+export function unlockAudio(): void {
   try {
     context ??= new AudioContext();
     void context.resume();
   } catch {
-    /* Silent browser */
+    // Silent browser fallback
   }
 }
+
 const tones = {
-  hit: [105],
-  super: [500, 990],
-  resist: [145, 85],
-  alarm: [770, 490, 770],
-  win: [1150, 1650],
-  fired: [320, 245, 168, 120],
-  tap: [440],
+  hit: [130, 175],
+  super: [520, 880],
+  resist: [165, 95],
+  alarm: [740, 480, 740],
+  win: [660, 880, 1320],
+  fired: [320, 240, 170, 115],
+  tap: [480],
 };
-export function sound(kind: keyof typeof tones) {
+
+export type SoundKind = keyof typeof tones;
+
+export function playSound(kind: SoundKind, muted: boolean): void {
+  if (muted) return;
   const ctx = context;
   if (!ctx) return;
   tones[kind].forEach((hz, i) => {
-    const o = ctx.createOscillator(),
-      gain = ctx.createGain();
-    const duration = kind === "fired" ? 0.32 : 0.14,
-      time = ctx.currentTime + i * duration * 0.75;
-    o.type =
-      kind === "fired" ? "sawtooth" : kind === "alarm" ? "square" : "triangle";
+    const o = ctx.createOscillator();
+    const gain = ctx.createGain();
+    const duration = kind === "fired" ? 0.28 : 0.12;
+    const time = ctx.currentTime + i * duration * 0.72;
+    o.type = kind === "fired" ? "sawtooth" : kind === "alarm" ? "square" : "triangle";
     o.frequency.setValueAtTime(hz, time);
     o.frequency.exponentialRampToValueAtTime(
-      hz * (kind === "hit" ? 0.28 : kind === "fired" ? 0.72 : 1),
+      hz * (kind === "hit" ? 0.55 : kind === "fired" ? 0.72 : 1.04),
       time + duration,
     );
-    gain.gain.setValueAtTime(0.07, time);
+    gain.gain.setValueAtTime(0.06, time);
     gain.gain.exponentialRampToValueAtTime(0.0001, time + duration);
     o.connect(gain).connect(ctx.destination);
     o.start(time);
