@@ -1,64 +1,126 @@
 import { describe, expect, it } from "vitest";
-import {
-  FAMILIES,
-  TRAIT_BY_ID,
-  TRAIT_CATALOG,
-  counterMultiplier,
-  evaluateSynergies,
-  starterLoadout,
-} from "../src/data/traits";
+import { activeSynergies, TRAITS } from "../src/data/traits";
+import { resolveTriggerChain } from "../src/engine/triggerEngine";
 
-describe("Expanded Personality Traits & Synergies", () => {
-  it("has 20 distinct traits across 4 personality families", () => {
-    expect(TRAIT_CATALOG.length).toBe(20);
-    const ids = new Set(TRAIT_CATALOG.map((t) => t.id));
-    expect(ids.size).toBe(20);
-    for (const fam of Object.keys(FAMILIES)) {
-      const count = TRAIT_CATALOG.filter((t) => t.family === fam).length;
-      expect(count).toBe(5);
-    }
+describe("Trigger-Chain Personality Engine", () => {
+  it("defines 16 trigger-chain traits across 4 families", () => {
+    expect(TRAITS.length).toBe(16);
+    const fams = new Set(TRAITS.map((t) => t.family));
+    expect(fams.size).toBe(4);
   });
 
-  it("enforces the 4-way counter loop cleanly", () => {
-    expect(counterMultiplier("bulldozer", "tryhard")).toEqual({ mult: 1.45, relation: "counter" });
-    expect(counterMultiplier("tryhard", "ghost")).toEqual({ mult: 1.45, relation: "counter" });
-    expect(counterMultiplier("ghost", "manipulator")).toEqual({ mult: 1.45, relation: "counter" });
-    expect(counterMultiplier("manipulator", "bulldozer")).toEqual({ mult: 1.45, relation: "counter" });
+  it("chains Credit Thief -> Gaslighter -> Fake Empathy -> Toxic Positivity into CHAIN x4", () => {
+    const res = resolveTriggerChain({
+      initialEvent: "RITUAL_COWORKER_PRAISED",
+      equipped: [
+        { id: "credit_thief", level: 1 },
+        { id: "gaslighter", level: 1 },
+        { id: "fake_empathy", level: 1 },
+        { id: "toxic_positivity", level: 1 },
+      ],
+      currentHeat: 20,
+      currentOutput: 0,
+      dayQuota: 120,
+      currentCash: 60,
+      coworkerRels: { darnell: 20, tammy: -10, vinnie: 5 },
+      bossIds: ["rick"],
+      targetCoworkerId: "tammy",
+    });
 
-    expect(counterMultiplier("tryhard", "bulldozer")).toEqual({ mult: 0.72, relation: "blocked" });
-    expect(counterMultiplier("bulldozer", "manipulator")).toEqual({ mult: 0.72, relation: "blocked" });
-    expect(counterMultiplier("bulldozer", "bulldozer")).toEqual({ mult: 1.0, relation: "neutral" });
-  });
-
-  it("activates all 5 Synergy Combos accurately", () => {
-    const sociopath = evaluateSynergies(["micromanager", "gaslighter"]);
-    expect(sociopath.some((s) => s.id === "corporate_sociopath")).toBe(true);
-
-    const slacker = evaluateSynergies(["quiet_quitter", "bathroom_hider"]);
-    expect(slacker.some((s) => s.id === "unfireable_slacker")).toBe(true);
-
-    const toxicPos = evaluateSynergies(["fake_empathy", "suck_up"]);
-    expect(toxicPos.some((s) => s.id === "toxic_positivity")).toBe(true);
-
-    const mainChar = evaluateSynergies(["credit_thief", "hostile_takeover"]);
-    expect(mainChar.some((s) => s.id === "main_character")).toBe(true);
-
-    const nightmare = evaluateSynergies([
-      "micromanager",
+    expect(res.maxChain).toBe(4);
+    expect(res.steps.map((s) => s.traitId)).toEqual([
+      "credit_thief",
       "gaslighter",
-      "quiet_quitter",
-      "suck_up",
+      "fake_empathy",
+      "toxic_positivity",
     ]);
-    expect(nightmare.some((s) => s.id === "hr_nightmare")).toBe(true);
-    expect(nightmare.some((s) => s.id === "corporate_sociopath")).toBe(true);
-    expect(nightmare.some((s) => s.id === "toxic_positivity")).toBe(true);
+    expect(res.writtenUpCoworkerId).toBe("tammy");
+    expect(res.totalOutput).toBeGreaterThan(100);
+    expect(res.totalCash).toBeGreaterThanOrEqual(45);
+    expect(res.activeSynergyIds).toContain("corporate_sociopath");
   });
 
-  it("provides valid starter traits", () => {
-    const starters = starterLoadout();
-    expect(starters.length).toBe(2);
-    for (const id of starters) {
-      expect(TRAIT_BY_ID[id]).toBeDefined();
-    }
+  it("re-triggers leftmost trait when Reply-All Warrior fires on AUDIT", () => {
+    const res = resolveTriggerChain({
+      initialEvent: "RITUAL_AUDIT",
+      equipped: [
+        { id: "bus_thrower", level: 1 },
+        { id: "reply_all_warrior", level: 1 },
+      ],
+      currentHeat: 35,
+      currentOutput: 0,
+      dayQuota: 150,
+      currentCash: 50,
+      coworkerRels: { darnell: 10, tammy: -15 },
+      bossIds: ["rick"],
+    });
+
+    const names = res.steps.map((s) => s.traitName);
+    expect(names).toContain("Reply-All Warrior");
+    expect(names).toContain("Bus Thrower (2x)");
+    expect(res.totalOutput).toBeGreaterThanOrEqual(100);
+  });
+
+  it("fires Unpaid Overtime on EOD_EVAL only when short of Quota and cash >= $25", () => {
+    const shortRes = resolveTriggerChain({
+      initialEvent: "EOD_EVAL",
+      equipped: [{ id: "unpaid_overtime", level: 2 }],
+      currentHeat: 20,
+      currentOutput: 80,
+      dayQuota: 120,
+      currentCash: 40,
+      coworkerRels: {},
+      bossIds: [],
+    });
+    expect(shortRes.maxChain).toBe(1);
+    expect(shortRes.totalOutput).toBeGreaterThanOrEqual(50);
+    expect(shortRes.totalCash).toBe(-25);
+
+    const metRes = resolveTriggerChain({
+      initialEvent: "EOD_EVAL",
+      equipped: [{ id: "unpaid_overtime", level: 2 }],
+      currentHeat: 20,
+      currentOutput: 130,
+      dayQuota: 120,
+      currentCash: 40,
+      coworkerRels: {},
+      bossIds: [],
+    });
+    expect(metRes.maxChain).toBe(0);
+  });
+
+  it("scales trait output cleanly from Lv 1 -> Lv 2 -> Lv 3 and activates synergies", () => {
+    const lv1 = resolveTriggerChain({
+      initialEvent: "RITUAL_BREAKROOM",
+      equipped: [{ id: "paid_to_poop", level: 1 }],
+      currentHeat: 10,
+      currentOutput: 0,
+      dayQuota: 90,
+      currentCash: 50,
+      coworkerRels: {},
+      bossIds: [],
+    });
+    const lv3 = resolveTriggerChain({
+      initialEvent: "RITUAL_BREAKROOM",
+      equipped: [{ id: "paid_to_poop", level: 3 }],
+      currentHeat: 10,
+      currentOutput: 0,
+      dayQuota: 90,
+      currentCash: 50,
+      coworkerRels: {},
+      bossIds: [],
+    });
+    expect(lv3.totalOutput).toBe(lv1.totalOutput * 2);
+    expect(lv3.totalCash).toBe(lv1.totalCash * 2);
+
+    const syns = activeSynergies([
+      { id: "beer_cooler_hideout", level: 1 },
+      { id: "paid_to_poop", level: 1 },
+      { id: "credit_thief", level: 1 },
+      { id: "toxic_positivity", level: 1 },
+    ]);
+    const synIds = syns.map((s) => s.id);
+    expect(synIds).toContain("unfireable_slacker");
+    expect(synIds).toContain("toxic_positivity_syn");
   });
 });

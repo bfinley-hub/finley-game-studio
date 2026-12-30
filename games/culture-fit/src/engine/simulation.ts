@@ -1,76 +1,44 @@
 import {
-  TRAIT_BY_ID,
-  TRAIT_CATALOG,
-  counterMultiplier,
-  evaluateSynergies,
-  starterLoadout,
+  OFFICE_ITEMS,
+  TRAIT_MAP,
+  TRAITS,
+  type EquippedTrait,
+  type OfficeItemDef,
   type PersonalityFamily,
-  type SynergyBonus,
+  type TriggerEventType,
 } from "../data/traits";
 import {
-  VENUES,
+  buildDailySchedule,
+  dailyQuota,
+  pickForecast,
+  venueForDay,
+  type DailyForecast,
+  type LunchChoice,
   type LunchEvent,
   type MilestoneDef,
-  type RitualBeat,
+  type ScheduledRitual,
   type StageId,
   type VenueDef,
 } from "../data/venues";
 import { findPath, type Point } from "./pathfinding";
+import { resolveTriggerChain, type ChainStep } from "./triggerEngine";
 
-export type Phase =
-  | "title"
-  | "morning_briefing"
-  | "morning_auto"
-  | "lunch_break"
-  | "afternoon_auto"
-  | "eod_report"
-  | "stage_transition"
-  | "victory"
-  | "fired";
-
-export type DailyAgenda = "alliances" | "steal_credit" | "undermine" | "lay_low";
-
-export interface AgendaMeta {
-  id: DailyAgenda;
-  name: string;
-  shortDesc: string;
-  color: string;
-}
-
-export const AGENDAS: Record<DailyAgenda, AgendaMeta> = {
-  alliances: {
-    id: "alliances",
-    name: "Build Alliances",
-    shortDesc: "+50% Ally gains & softer clashes",
-    color: "#22c55e",
-  },
-  steal_credit: {
-    id: "steal_credit",
-    name: "Steal Credit",
-    shortDesc: "+65% Cash & Cred, adds Heat & Grudges",
-    color: "#f59e0b",
-  },
-  undermine: {
-    id: "undermine",
-    name: "Undermine Boss",
-    shortDesc: "Stacks Boss debuffs for Showdowns",
-    color: "#a855f7",
-  },
-  lay_low: {
-    id: "lay_low",
-    name: "Lay Low",
-    shortDesc: "Cools Heat/Suspicion (-16) & dodges drama",
-    color: "#14b8a6",
-  },
-};
+export type GamePhase =
+  | "morning"
+  | "auto_morning"
+  | "lunch"
+  | "auto_afternoon"
+  | "eod"
+  | "fired"
+  | "victory";
 
 export type RelTier = "Ally" | "Neutral" | "Suspicious" | "Vendetta";
 
-export function relTier(rel: number): RelTier {
-  if (rel >= 35) return "Ally";
-  if (rel >= -5) return "Neutral";
-  if (rel >= -35) return "Suspicious";
-  return "Vendetta";
+export interface SpeechBubble {
+  text: string;
+  ttl: number;
+  maxTtl: number;
+  tone: "ambient" | "chain" | "boss" | "interrupt";
 }
 
 export interface ActorState {
@@ -83,19 +51,17 @@ export interface ActorState {
   isHr?: boolean;
   x: number;
   y: number;
+  path: Point[];
   facing: number;
   walkCycle: number;
-  path: Point[];
-  roomId: string;
   shirtColor: string;
   hairColor: string;
   skinColor: string;
   accentColor: string;
   rel: number;
-  basePower: number;
-  speech?: { text: string; ttl: number; tone?: "normal" | "clash" | "boss" };
+  carryingLaptop: boolean;
+  speech?: SpeechBubble;
   voteBadge?: "KEEP" | "FIRE";
-  carryingLaptop?: boolean;
 }
 
 export interface FloatingPopup {
@@ -109,143 +75,146 @@ export interface FloatingPopup {
   big?: boolean;
 }
 
-export interface ClashHighlight {
-  x: number;
-  y: number;
-  otherId: string;
-  ttl: number;
-  relation: "counter" | "blocked" | "neutral";
-  traitName: string;
-}
-
-export interface TickerItem {
-  timeLabel: string;
+export interface ChainBanner {
   text: string;
-  tone: "normal" | "good" | "bad" | "ritual" | "boss";
+  chainCount: number;
+  ttl: number;
+  maxTtl: number;
 }
 
-export interface ShowdownResult {
-  title: string;
-  bossName: string;
-  won: boolean;
-  headline: string;
-  rewardCash: number;
-  playerScore: number;
-  bossScore: number;
-  votes?: { coworkerId: string; name: string; vote: "KEEP" | "FIRE"; weight: number }[];
+export interface ShiftLogEntry {
+  id: number;
+  time: string;
+  tag: string;
+  text: string;
+  tone: "ritual" | "chain" | "lunch" | "boss" | "warn" | "interrupt";
 }
 
 export interface DaySummary {
   day: number;
-  cashEarned: number;
-  credEarned: number;
-  heatDelta: number;
-  undermineGained: number;
-  clashesWon: number;
-  clashesTotal: number;
-  relFlips: { name: string; from: RelTier; to: RelTier; rel: number }[];
-  ritualsSurvived: string[];
-  showdown?: ShowdownResult;
-  lunchOutcome?: string;
+  quotaMet: boolean;
+  output: number;
+  quota: number;
+  basePay: number;
+  overachieverBonus: number;
+  milestoneBonus: number;
+  maxChain: number;
+  writeUpAdded: boolean;
+  ritualsSurvived: { banner: string; triggerBadge: string; chainCount: number; outputGained: number }[];
+  lunchPayoffSummary?: string;
+  milestoneHeadline?: string;
+  promotedToCorporate?: boolean;
+}
+
+export interface AudioSignal {
+  kind: "hit" | "super" | "resist" | "alarm" | "win" | "fired" | "tap" | "interrupt" | "chain";
+  chainCount?: number;
 }
 
 export interface GameState {
-  version: 3;
-  phase: Phase;
-  stage: StageId;
+  version: 4;
+  phase: GamePhase;
   day: number;
-  endless: boolean;
+  stage: StageId;
+  runSeed: number;
   clockMin: number;
   speed: 1 | 2 | 4;
   paused: boolean;
   muted: boolean;
+
   cash: number;
-  credibility: number;
   heat: number;
-  undermineStacks: number;
-  agenda: DailyAgenda;
-  focusTargetId: string | null;
-  equipped: string[];
-  shopOffers: string[];
+  writeUps: number;
+  dayOutput: number;
+  dayQuota: number;
+  dayMaxChain: number;
+  maxChainEver: number;
+  totalCashEarned: number;
+  worstSin: string;
+  firedReason?: string;
+
+  equipped: EquippedTrait[];
+  shopTraits: string[];
   rerollCost: number;
-  seed: number;
-  currentRitualIndex: number;
-  currentRitualBanner: string;
-  currentRitualSubtitle: string;
-  clashedBeats: number[];
-  ambientFiredBeats: number[];
+  itemsBoughtToday: string[];
+  hasDoctorsNote: boolean;
+
+  interruptsLeft: number;
+  pinArmed: boolean;
+
+  forecast: DailyForecast;
+  schedule: ScheduledRitual[];
+  prevDayRitualIds: string[];
+  activeRitualIdx: number;
+  ritualStage: "idle" | "gathering" | "firing" | "done";
+  gatherElapsed: number;
+  pendingChainSteps: { step: ChainStep; delay: number }[];
+  activeBanner: string;
+  activeSubtitle: string;
+
+  currentLunch?: LunchEvent;
+  chosenLunchPayoffSummary?: string;
+  pendingMilestoneOutcome?: { won: boolean; headline: string; rewardCash: number };
+
   actors: Record<string, ActorState>;
   popups: FloatingPopup[];
-  clashHighlight: ClashHighlight | null;
-  ticker: TickerItem[];
-  activeLunchEvent: LunchEvent | null;
-  lunchResolvedText: string | null;
-  dayStartRel: Record<string, RelTier>;
-  daySummary: DaySummary;
-  nextPopupId: number;
-  soundQueue: ("tap" | "hit" | "super" | "resist" | "win" | "alarm" | "fired")[];
+  chainBanner?: ChainBanner;
+  highlightActorIds: string[];
+  highlightTtl: number;
+  shiftLog: ShiftLogEntry[];
+  nextId: number;
+
+  dayRitualRecords: { banner: string; triggerBadge: string; chainCount: number; outputGained: number }[];
+  lastSummary?: DaySummary;
+  audioQueue: AudioSignal[];
 }
 
-export const SAVE_KEY = "culture_fit_save_v3";
+const SAVE_KEY = "culture_fit_v4";
 
-export function nextRand(state: GameState): number {
-  state.seed = (state.seed * 1664525 + 1013904223) >>> 0;
-  return state.seed / 4294967296;
+export function relTier(rel: number): RelTier {
+  if (rel >= 35) return "Ally";
+  if (rel <= -35) return "Vendetta";
+  if (rel <= -10) return "Suspicious";
+  return "Neutral";
 }
 
-export function formatClock(clockMin: number): string {
-  const total = Math.floor(clockMin);
-  const h24 = Math.floor(total / 60);
-  const m = total % 60;
-  const suffix = h24 >= 12 ? "PM" : "AM";
+export function formatClock(minutes: number): string {
+  const m = Math.floor(minutes);
+  const h24 = Math.floor(m / 60) % 24;
+  const mins = m % 60;
+  const ampm = h24 >= 12 ? "PM" : "AM";
   const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
-  return h12 + ":" + m.toString().padStart(2, "0") + " " + suffix;
+  return `${h12}:${mins.toString().padStart(2, "0")} ${ampm}`;
 }
 
 export function currentVenue(state: GameState): VenueDef {
-  return VENUES[state.stage];
+  return venueForDay(state.day);
 }
 
-export function activeSynergies(state: GameState): SynergyBonus[] {
-  return evaluateSynergies(state.equipped);
+export function milestoneForDay(state: GameState): MilestoneDef | undefined {
+  return currentVenue(state).milestones.find((m) => m.day === state.day);
 }
 
-export function getShiftForecast(state: GameState): string {
-  const venue = currentVenue(state);
-  const idx = Math.max(0, state.day - venue.startDay) % venue.forecasts.length;
-  return venue.forecasts[idx];
-}
-
-export function getTodayMilestone(state: GameState): MilestoneDef | undefined {
-  const venue = currentVenue(state);
-  return venue.milestones.find((m) => m.day === state.day);
-}
-
-export function getNextMilestone(state: GameState): MilestoneDef | undefined {
-  const venue = currentVenue(state);
-  return venue.milestones.find((m) => m.day >= state.day);
-}
-
-function buildActorsForVenue(venue: VenueDef): Record<string, ActorState> {
-  const actors: Record<string, ActorState> = {};
-  actors.player = {
-    id: "player",
-    name: "You",
-    role: venue.id === "liquor_store" ? "New Hire" : "Associate",
-    family: "manipulator",
-    isPlayer: true,
-    x: venue.playerStart.x,
-    y: venue.playerStart.y,
-    facing: 1,
-    walkCycle: 0,
-    path: [],
-    roomId: venue.rooms[0].id,
-    shirtColor: "#2563eb",
-    hairColor: "#27272a",
-    skinColor: "#f1c27d",
-    accentColor: "#60a5fa",
-    rel: 0,
-    basePower: 14,
+function buildActorsForVenue(venue: VenueDef, prevRels?: Record<string, number>): Record<string, ActorState> {
+  const actors: Record<string, ActorState> = {
+    player: {
+      id: "player",
+      name: "You",
+      role: venue.id === "liquor_store" ? "Part-Time Clerk" : "Associate",
+      family: "ghost",
+      isPlayer: true,
+      x: venue.playerStart.x,
+      y: venue.playerStart.y,
+      path: [],
+      facing: 1,
+      walkCycle: 0,
+      shirtColor: "#2563eb",
+      hairColor: "#1e293b",
+      skinColor: "#ffdbac",
+      accentColor: "#facc15",
+      rel: 0,
+      carryingLaptop: false,
+    },
   };
 
   for (const c of venue.coworkers) {
@@ -258,370 +227,69 @@ function buildActorsForVenue(venue: VenueDef): Record<string, ActorState> {
       isHr: c.isHr,
       x: c.homePos.x,
       y: c.homePos.y,
+      path: [],
       facing: 1,
       walkCycle: 0,
-      path: [],
-      roomId: c.homeRoom,
       shirtColor: c.shirtColor,
       hairColor: c.hairColor,
       skinColor: c.skinColor,
       accentColor: c.accentColor,
-      rel: c.startRel,
-      basePower: c.basePower,
+      rel: prevRels?.[c.id] ?? c.startRel,
+      carryingLaptop: false,
     };
   }
   return actors;
 }
 
-export function rollShopOffers(state: GameState): string[] {
-  const pool = TRAIT_CATALOG.filter((t) => !state.equipped.includes(t.id));
-  const picked: string[] = [];
-  const copy = [...pool];
-  while (picked.length < 4 && copy.length > 0) {
-    const idx = Math.floor(nextRand(state) * copy.length);
-    picked.push(copy.splice(idx, 1)[0].id);
-  }
-  state.shopOffers = picked;
-  return picked;
-}
+export function rollShop(equipped: EquippedTrait[], seed: number): string[] {
+  // Always offer 3 distinct traits; gently bias 1 slot toward an upgradeable owned trait (< Lv 3)
+  const upgradeable = equipped.filter((e) => e.level < 3).map((e) => e.id);
+  const allIds = TRAITS.map((t) => t.id);
+  const picks: string[] = [];
 
-function emptyDaySummary(day: number): DaySummary {
-  return {
-    day,
-    cashEarned: 0,
-    credEarned: 0,
-    heatDelta: 0,
-    undermineGained: 0,
-    clashesWon: 0,
-    clashesTotal: 0,
-    relFlips: [],
-    ritualsSurvived: [],
-  };
-}
-
-export function createNewGame(stage: StageId = "liquor_store", seed = 1337): GameState {
-  const venue = VENUES[stage];
-  const actors = buildActorsForVenue(venue);
-  const startRel: Record<string, RelTier> = {};
-  for (const c of venue.coworkers) {
-    startRel[c.id] = relTier(c.startRel);
-  }
-
-  const state: GameState = {
-    version: 3,
-    phase: "title",
-    stage,
-    day: venue.startDay,
-    endless: false,
-    clockMin: 540,
-    speed: 1,
-    paused: false,
-    muted: false,
-    cash: stage === "liquor_store" ? 75 : 140,
-    credibility: stage === "liquor_store" ? 20 : 45,
-    heat: 10,
-    undermineStacks: 0,
-    agenda: "alliances",
-    focusTargetId: null,
-    equipped: starterLoadout(),
-    shopOffers: [],
-    rerollCost: 15,
-    seed,
-    currentRitualIndex: 0,
-    currentRitualBanner: venue.rituals[0].banner,
-    currentRitualSubtitle: venue.rituals[0].subtitle,
-    clashedBeats: [],
-    ambientFiredBeats: [],
-    actors,
-    popups: [],
-    clashHighlight: null,
-    ticker: [
-      {
-        timeLabel: "8:55 AM",
-        text: "Clock-in approaching at " + venue.name + ". Prep your traits & daily agenda!",
-        tone: "ritual",
-      },
-    ],
-    activeLunchEvent: null,
-    lunchResolvedText: null,
-    dayStartRel: startRel,
-    daySummary: emptyDaySummary(venue.startDay),
-    nextPopupId: 1,
-    soundQueue: [],
+  const hash = (i: number): number => {
+    let x = ((seed + i * 2654435761) ^ 0x9e3779b9) >>> 0;
+    x = Math.imul(x ^ (x >>> 16), 0x85ebca6b) >>> 0;
+    return x >>> 0;
   };
 
-  rollShopOffers(state);
-  return state;
-}
-
-export function startStage(state: GameState, stage: StageId, keepProgress = false): void {
-  const venue = VENUES[stage];
-  const prevCash = state.cash;
-  const prevCred = state.credibility;
-  const prevEquipped = [...state.equipped];
-  const prevMuted = state.muted;
-  const prevSpeed = state.speed;
-
-  state.stage = stage;
-  state.day = venue.startDay;
-  state.endless = false;
-  state.clockMin = 540;
-  state.heat = 12;
-  state.undermineStacks = 0;
-  state.focusTargetId = null;
-  state.actors = buildActorsForVenue(venue);
-  state.popups = [];
-  state.clashHighlight = null;
-  state.clashedBeats = [];
-  state.ambientFiredBeats = [];
-  state.currentRitualIndex = 0;
-  state.currentRitualBanner = venue.rituals[0].banner;
-  state.currentRitualSubtitle = venue.rituals[0].subtitle;
-  state.activeLunchEvent = null;
-  state.lunchResolvedText = null;
-  state.rerollCost = 15;
-  state.muted = prevMuted;
-  state.speed = prevSpeed;
-
-  if (keepProgress) {
-    state.cash = prevCash;
-    state.credibility = prevCred;
-    state.equipped = prevEquipped;
-  } else {
-    state.cash = stage === "liquor_store" ? 75 : 140;
-    state.credibility = stage === "liquor_store" ? 20 : 45;
-    state.equipped = starterLoadout();
+  if (upgradeable.length > 0 && hash(1) % 100 < 60) {
+    picks.push(upgradeable[hash(2) % upgradeable.length]);
   }
 
-  state.dayStartRel = {};
-  for (const c of venue.coworkers) {
-    state.dayStartRel[c.id] = relTier(c.startRel);
-  }
-  state.daySummary = emptyDaySummary(state.day);
-  state.ticker = [
-    {
-      timeLabel: "8:55 AM",
-      text: "Day " + state.day + " at " + venue.name + ". Review your Morning Briefing.",
-      tone: "ritual",
-    },
-  ];
-  rollShopOffers(state);
-  state.phase = "morning_briefing";
-}
-
-export function buyTrait(state: GameState, traitId: string): boolean {
-  const trait = TRAIT_BY_ID[traitId];
-  if (!trait) return false;
-  if (state.equipped.includes(traitId)) return false;
-  if (state.cash < trait.cost) return false;
-
-  state.cash -= trait.cost;
-  if (state.equipped.length < 4) {
-    state.equipped.push(traitId);
-  } else {
-    state.equipped[3] = traitId;
-  }
-  state.shopOffers = state.shopOffers.filter((id) => id !== traitId);
-  state.soundQueue.push("tap");
-  return true;
-}
-
-export function rerollShop(state: GameState): boolean {
-  if (state.cash < state.rerollCost) return false;
-  state.cash -= state.rerollCost;
-  state.rerollCost += 10;
-  rollShopOffers(state);
-  state.soundQueue.push("tap");
-  return true;
-}
-
-export function reorderTrait(state: GameState, index: number, dir: -1 | 1): void {
-  const target = index + dir;
-  if (index < 0 || index >= state.equipped.length) return;
-  if (target < 0 || target >= state.equipped.length) return;
-  const tmp = state.equipped[index];
-  state.equipped[index] = state.equipped[target];
-  state.equipped[target] = tmp;
-  state.soundQueue.push("tap");
-}
-
-export function removeTrait(state: GameState, index: number): void {
-  if (state.equipped.length <= 1) return;
-  if (index < 0 || index >= state.equipped.length) return;
-  const [removed] = state.equipped.splice(index, 1);
-  const def = TRAIT_BY_ID[removed];
-  if (def) {
-    state.cash += Math.floor(def.cost * 0.5);
-  }
-  state.soundQueue.push("tap");
-}
-
-export function clockInMorning(state: GameState): void {
-  if (state.phase !== "morning_briefing") return;
-  const venue = currentVenue(state);
-  state.phase = "morning_auto";
-  state.paused = false;
-  state.clockMin = 540;
-  state.clashedBeats = [];
-  state.ambientFiredBeats = [];
-  state.daySummary = emptyDaySummary(state.day);
-  state.dayStartRel = {};
-  for (const c of venue.coworkers) {
-    state.dayStartRel[c.id] = relTier(state.actors[c.id]?.rel ?? c.startRel);
-    if (state.actors[c.id]) {
-      state.actors[c.id].voteBadge = undefined;
+  let attempts = 0;
+  while (picks.length < 3 && attempts < 40) {
+    const candidate = allIds[hash(10 + attempts) % allIds.length];
+    if (!picks.includes(candidate)) {
+      const owned = equipped.find((e) => e.id === candidate);
+      if (!owned || owned.level < 3) {
+        picks.push(candidate);
+      }
     }
+    attempts++;
   }
-
-  const syns = activeSynergies(state);
-  for (const s of syns) {
-    if (s.wildcardCash) {
-      state.cash += s.wildcardCash;
-      state.daySummary.cashEarned += s.wildcardCash;
-      addTicker(state, "SYNERGY: " + s.name + " triggers (+$" + s.wildcardCash + " chaos bonus)!", "good");
-    }
-  }
-
-  if (state.agenda === "lay_low") {
-    applyHeat(state, -8);
-    addTicker(state, "Agenda: Lay Low — staying off the radar today (-8 Heat).", "good");
-  }
-
-  assignActorsToBeat(state, 0);
-  state.soundQueue.push("tap");
+  return picks;
 }
 
-export function pickLunchChoice(state: GameState, choiceId: string): boolean {
-  if (state.phase !== "lunch_break" || !state.activeLunchEvent) return false;
-  if (state.lunchResolvedText) return false;
-  const choice = state.activeLunchEvent.choices.find((c) => c.id === choiceId);
-  if (!choice) return false;
-
-  state.cash = Math.max(0, state.cash + choice.cashDelta);
-  state.credibility = Math.max(0, state.credibility + choice.credDelta);
-  state.undermineStacks = Math.max(0, state.undermineStacks + choice.undermineDelta);
-  applyHeat(state, choice.heatDelta);
-
-  state.daySummary.cashEarned += choice.cashDelta;
-  state.daySummary.credEarned += choice.credDelta;
-  state.daySummary.undermineGained += choice.undermineDelta;
-
-  for (const [cid, delta] of Object.entries(choice.relChanges)) {
-    const actor = state.actors[cid];
-    if (actor) {
-      actor.rel = clampRel(actor.rel + delta);
-    }
+function addLog(
+  state: GameState,
+  tag: string,
+  text: string,
+  tone: ShiftLogEntry["tone"],
+): void {
+  state.shiftLog.push({
+    id: state.nextId++,
+    time: formatClock(state.clockMin),
+    tag,
+    text,
+    tone,
+  });
+  if (state.shiftLog.length > 35) {
+    state.shiftLog.splice(0, state.shiftLog.length - 35);
   }
-
-  state.lunchResolvedText = choice.outcomeText;
-  state.daySummary.lunchOutcome = choice.outcomeText;
-  addTicker(state, "LUNCH: " + choice.outcomeText, "ritual");
-  state.soundQueue.push(choice.heatDelta > 6 ? "alarm" : "super");
-  return true;
 }
 
-export function returnFromLunch(state: GameState): void {
-  if (state.phase !== "lunch_break") return;
-  state.phase = "afternoon_auto";
-  state.paused = false;
-  state.clockMin = 780;
-  state.activeLunchEvent = null;
-  state.lunchResolvedText = null;
-  const afternoonIdx = findBeatIndexForTime(currentVenue(state), 780);
-  assignActorsToBeat(state, afternoonIdx);
-  state.soundQueue.push("tap");
-}
-
-export function advanceAfterEod(state: GameState): void {
-  if (state.phase !== "eod_report") return;
-
-  if (state.heat >= 100) {
-    state.phase = "fired";
-    state.soundQueue.push("fired");
-    return;
-  }
-
-  const venue = currentVenue(state);
-  const milestone = getTodayMilestone(state);
-
-  if (state.stage === "liquor_store" && state.day >= venue.endDay) {
-    if (milestone && state.daySummary.showdown?.won) {
-      state.phase = "stage_transition";
-      state.soundQueue.push("win");
-      return;
-    }
-    state.heat = Math.min(state.heat, 75);
-    prepareNextMorning(state, state.day);
-    return;
-  }
-
-  if (state.stage === "corporate_office" && state.day >= venue.endDay && !state.endless) {
-    if (milestone && state.daySummary.showdown?.won) {
-      state.phase = "victory";
-      state.soundQueue.push("win");
-      return;
-    }
-    state.heat = Math.min(state.heat, 75);
-    prepareNextMorning(state, state.day);
-    return;
-  }
-
-  prepareNextMorning(state, state.day + 1);
-}
-
-export function continueEndlessWallStreet(state: GameState): void {
-  state.endless = true;
-  prepareNextMorning(state, state.day + 1);
-}
-
-function prepareNextMorning(state: GameState, nextDay: number): void {
-  const venue = currentVenue(state);
-  state.day = nextDay;
-  state.clockMin = 540;
-  state.phase = "morning_briefing";
-  state.rerollCost = 15;
-  state.clashHighlight = null;
-  state.popups = [];
-  rollShopOffers(state);
-  state.currentRitualIndex = 0;
-  state.currentRitualBanner = venue.rituals[0].banner;
-  state.currentRitualSubtitle = venue.rituals[0].subtitle;
-  for (const a of Object.values(state.actors)) {
-    a.speech = undefined;
-    a.voteBadge = undefined;
-    a.carryingLaptop = false;
-  }
-  addTicker(state, "Morning Briefing ready for Day " + state.day + ".", "ritual");
-}
-
-function clampRel(v: number): number {
-  return Math.max(-100, Math.min(100, Math.round(v)));
-}
-
-function applyHeat(state: GameState, delta: number): number {
-  if (delta > 0) {
-    const syns = activeSynergies(state);
-    const dodge = syns.reduce((acc, s) => Math.max(acc, s.heatDodgeChance ?? 0), 0);
-    if (dodge > 0 && nextRand(state) < dodge) {
-      addPopup(
-        state,
-        state.actors.player.x,
-        state.actors.player.y - 36,
-        "DODGED HEAT!",
-        "#14b8a6",
-        true,
-      );
-      return 0;
-    }
-  }
-  const before = state.heat;
-  state.heat = Math.max(0, Math.min(100, Math.round(state.heat + delta)));
-  const actual = state.heat - before;
-  state.daySummary.heatDelta += actual;
-  return actual;
-}
-
-function addPopup(
+function spawnPopup(
   state: GameState,
   x: number,
   y: number,
@@ -629,555 +297,917 @@ function addPopup(
   color: string,
   big = false,
 ): void {
+  // Stagger vertical offset so nearby popups never overlap
+  const nearbyCount = state.popups.filter(
+    (p) => Math.abs(p.x - x) < 75 && Math.abs(p.y - y) < 42,
+  ).length;
   state.popups.push({
-    id: state.nextPopupId++,
+    id: state.nextId++,
     x,
-    y,
+    y: y - nearbyCount * 22,
     text,
     color,
-    ttl: big ? 2.1 : 1.6,
-    maxTtl: big ? 2.1 : 1.6,
+    ttl: big ? 2.1 : 1.55,
+    maxTtl: big ? 2.1 : 1.55,
     big,
   });
 }
 
-function addTicker(
+function setSpeech(
   state: GameState,
+  actorId: string,
   text: string,
-  tone: TickerItem["tone"] = "normal",
+  tone: SpeechBubble["tone"] = "ambient",
+  duration = 3.2,
 ): void {
-  state.ticker.unshift({
-    timeLabel: formatClock(state.clockMin),
-    text,
-    tone,
-  });
-  if (state.ticker.length > 24) state.ticker.pop();
-}
-
-function findBeatIndexForTime(venue: VenueDef, clockMin: number): number {
-  for (let i = 0; i < venue.rituals.length; i++) {
-    const b = venue.rituals[i];
-    if (clockMin >= b.startMin && clockMin < b.endMin) return i;
+  const actor = state.actors[actorId];
+  if (!actor) return;
+  // Cap active bubbles to at most 2 simultaneously so the canvas stays super crisp
+  const active = Object.values(state.actors)
+    .filter((a) => a.speech && a.id !== actorId)
+    .sort((a, b) => (a.speech?.ttl ?? 0) - (b.speech?.ttl ?? 0));
+  while (active.length >= 2) {
+    const oldest = active.shift();
+    if (oldest) oldest.speech = undefined;
   }
-  return venue.rituals.length - 1;
+  actor.speech = { text, ttl: duration, maxTtl: duration, tone };
 }
 
-function assignActorsToBeat(state: GameState, beatIdx: number): void {
+function pathActorToRoom(
+  state: GameState,
+  actorId: string,
+  roomId: string,
+  slotIndex: number,
+): void {
   const venue = currentVenue(state);
-  const beat: RitualBeat = venue.rituals[beatIdx] ?? venue.rituals[0];
-  state.currentRitualIndex = beatIdx;
-  state.currentRitualBanner = beat.banner;
-  state.currentRitualSubtitle = beat.subtitle;
+  const actor = state.actors[actorId];
+  const room = venue.rooms.find((r) => r.id === roomId);
+  if (!actor || !room) return;
+  const anchor = room.anchors[slotIndex % room.anchors.length];
+  actor.path = findPath(venue, actor.x, actor.y, anchor.x, anchor.y);
+}
 
-  if (!state.daySummary.ritualsSurvived.includes(beat.banner)) {
-    state.daySummary.ritualsSurvived.push(beat.banner);
-  }
+export function createNewGame(runSeed = Math.floor(Math.random() * 9999) + 1): GameState {
+  const day = 1;
+  const venue = venueForDay(day);
+  const forecast = pickForecast(venue, day, runSeed);
+  const schedule = buildDailySchedule(venue, day, forecast, [], runSeed);
+  const equipped: EquippedTrait[] = [{ id: "beer_cooler_hideout", level: 1 }];
 
-  addTicker(state, beat.banner + " — " + beat.subtitle, "ritual");
+  const state: GameState = {
+    version: 4,
+    phase: "morning",
+    day,
+    stage: venue.id,
+    runSeed,
+    clockMin: 540,
+    speed: 1,
+    paused: false,
+    muted: false,
 
-  const roomSlotCount: Record<string, number> = {};
-  const nextAnchor = (roomId: string): Point => {
-    const room = venue.rooms.find((r) => r.id === roomId) ?? venue.rooms[0];
-    const idx = roomSlotCount[roomId] ?? 0;
-    roomSlotCount[roomId] = idx + 1;
-    const base = room.anchors[idx % room.anchors.length];
-    return { x: base.x, y: base.y };
+    cash: 75,
+    heat: 10,
+    writeUps: 0,
+    dayOutput: 0,
+    dayQuota: dailyQuota(day),
+    dayMaxChain: 0,
+    maxChainEver: 0,
+    totalCashEarned: 75,
+    worstSin: "Hiding in the walk-in beer cooler",
+
+    equipped,
+    shopTraits: rollShop(equipped, runSeed + day * 31),
+    rerollCost: 15,
+    itemsBoughtToday: [],
+    hasDoctorsNote: false,
+
+    interruptsLeft: 2,
+    pinArmed: false,
+
+    forecast,
+    schedule,
+    prevDayRitualIds: [],
+    activeRitualIdx: -1,
+    ritualStage: "idle",
+    gatherElapsed: 0,
+    pendingChainSteps: [],
+    activeBanner: "MORNING BRIEFING",
+    activeSubtitle: forecast.headline,
+
+    actors: buildActorsForVenue(venue),
+    popups: [],
+    highlightActorIds: [],
+    highlightTtl: 0,
+    shiftLog: [],
+    nextId: 1,
+    dayRitualRecords: [],
+    audioQueue: [],
   };
 
-  let playerRoom = beat.playerRoom;
-  if (
-    state.focusTargetId &&
-    beat.assignments[state.focusTargetId] &&
-    beatIdx % 2 === 1
-  ) {
-    playerRoom = beat.assignments[state.focusTargetId];
-  }
-
-  const milestone = getTodayMilestone(state);
-  const isFinalMilestoneBeat =
-    Boolean(milestone) && beatIdx === venue.rituals.length - 1;
-
-  const targetPlayerRoom = isFinalMilestoneBeat ? milestone!.roomId : playerRoom;
-  const pDest = nextAnchor(targetPlayerRoom);
-  const player = state.actors.player;
-  player.roomId = targetPlayerRoom;
-  player.path = findPath(venue, player.x, player.y, pDest.x, pDest.y);
-  player.carryingLaptop = Boolean(beat.carryLaptop);
-
-  for (const c of venue.coworkers) {
-    const actor = state.actors[c.id];
-    if (!actor) continue;
-    const roomId = isFinalMilestoneBeat
-      ? milestone!.roomId
-      : beat.assignments[c.id] ?? c.homeRoom;
-    const dest = nextAnchor(roomId);
-    actor.roomId = roomId;
-    actor.path = findPath(venue, actor.x, actor.y, dest.x, dest.y);
-    actor.carryingLaptop = Boolean(beat.carryLaptop && !c.isBoss && !c.isHr);
-  }
+  addLog(state, "FORECAST", forecast.headline, "ritual");
+  return state;
 }
 
-function triggerAmbientForBeat(state: GameState, beatIdx: number): void {
-  if (state.ambientFiredBeats.includes(beatIdx)) return;
-  state.ambientFiredBeats.push(beatIdx);
-  const venue = currentVenue(state);
-  const beat = venue.rituals[beatIdx];
-  if (!beat) return;
+export function buyTrait(state: GameState, traitId: string): boolean {
+  if (state.phase !== "morning") return false;
+  const def = TRAIT_MAP[traitId];
+  if (!def || state.cash < def.cost) return false;
+  if (!state.shopTraits.includes(traitId)) return false;
 
-  for (const line of beat.ambientLines) {
-    const actor = state.actors[line.speakerId];
-    if (actor) {
-      actor.speech = {
-        text: line.text,
-        ttl: 3.4,
-        tone: actor.isBoss ? "boss" : "normal",
-      };
+  const existing = state.equipped.find((e) => e.id === traitId);
+  if (existing) {
+    if (existing.level >= 3) return false;
+    existing.level = (existing.level + 1) as 2 | 3;
+  } else {
+    if (state.equipped.length >= 4) return false;
+    state.equipped.push({ id: traitId, level: 1 });
+  }
+
+  state.cash -= def.cost;
+  state.shopTraits = state.shopTraits.filter((id) => id !== traitId);
+  // Sync player badge family to leftmost trait
+  const firstDef = TRAIT_MAP[state.equipped[0]?.id];
+  if (firstDef && state.actors.player) {
+    state.actors.player.family = firstDef.family;
+  }
+  state.audioQueue.push({ kind: "super" });
+  addLog(
+    state,
+    existing ? "UPGRADE" : "EQUIP",
+    existing
+      ? `Upgraded ${def.name} to Lv ${existing.level}!`
+      : `Equipped ${def.name} (${def.triggerLabel})`,
+    "chain",
+  );
+  return true;
+}
+
+export function sellTrait(state: GameState, traitId: string): boolean {
+  if (state.phase !== "morning") return false;
+  const idx = state.equipped.findIndex((e) => e.id === traitId);
+  if (idx === -1) return false;
+  const eq = state.equipped[idx];
+  const def = TRAIT_MAP[eq.id];
+  const refund = def ? Math.round(def.cost * 0.5 * eq.level) : 25;
+  state.equipped.splice(idx, 1);
+  state.cash += refund;
+  const firstDef = TRAIT_MAP[state.equipped[0]?.id];
+  if (firstDef && state.actors.player) {
+    state.actors.player.family = firstDef.family;
+  }
+  state.audioQueue.push({ kind: "tap" });
+  addLog(state, "SELL", `Sold ${def?.name ?? traitId} for +$${refund}`, "ritual");
+  return true;
+}
+
+export function rerollShop(state: GameState): boolean {
+  if (state.phase !== "morning" || state.cash < state.rerollCost) return false;
+  state.cash -= state.rerollCost;
+  state.runSeed += 17;
+  state.shopTraits = rollShop(state.equipped, state.runSeed + state.day * 53);
+  state.audioQueue.push({ kind: "tap" });
+  return true;
+}
+
+export function buyOfficeItem(state: GameState, itemId: OfficeItemDef["id"]): boolean {
+  if (state.phase !== "morning") return false;
+  if (state.itemsBoughtToday.includes(itemId)) return false;
+  const item = OFFICE_ITEMS.find((i) => i.id === itemId);
+  if (!item || state.cash < item.cost) return false;
+
+  state.cash -= item.cost;
+  state.itemsBoughtToday.push(itemId);
+
+  if (itemId === "donut_box") {
+    state.heat = Math.max(0, state.heat - 25);
+    for (const a of Object.values(state.actors)) {
+      if (!a.isPlayer) a.rel = Math.min(100, a.rel + 8);
+    }
+    addLog(state, "ITEM", "Donut Box Bribe: -25 Heat & +8 mood floor-wide!", "interrupt");
+  } else if (itemId === "glitter_spreadsheet") {
+    state.dayOutput += 30;
+    addLog(state, "ITEM", "Glitter Spreadsheet: +30 Output banked before 9 AM!", "interrupt");
+  } else if (itemId === "fake_doctors_note") {
+    state.hasDoctorsNote = true;
+    addLog(state, "ITEM", "Fake Doctor's Note armed for next Boss Check / Audit!", "interrupt");
+  }
+  state.audioQueue.push({ kind: "super" });
+  return true;
+}
+
+export function startMorningShift(state: GameState): void {
+  if (state.phase !== "morning") return;
+  state.phase = "auto_morning";
+  state.clockMin = 540;
+  state.activeRitualIdx = -1;
+  state.ritualStage = "idle";
+  state.paused = false;
+  state.audioQueue.push({ kind: "tap" });
+  addLog(state, "SHIFT", `Day ${state.day} clocked in · Quota: ${state.dayQuota} Out`, "ritual");
+  beginNextRitualIfDue(state);
+}
+
+export function chooseLunchOption(state: GameState, choiceId: string): boolean {
+  if (state.phase !== "lunch" || !state.currentLunch) return false;
+  const choice: LunchChoice | undefined = state.currentLunch.choices.find(
+    (c) => c.id === choiceId,
+  );
+  if (!choice) return false;
+
+  state.cash = Math.max(0, state.cash + choice.cashDelta);
+  if (choice.cashDelta > 0) state.totalCashEarned += choice.cashDelta;
+  state.dayOutput = Math.max(0, state.dayOutput + choice.outputDelta);
+  state.heat = Math.max(0, Math.min(100, state.heat + choice.heatDelta));
+  for (const [id, delta] of Object.entries(choice.relChanges)) {
+    if (state.actors[id]) {
+      state.actors[id].rel = Math.max(-100, Math.min(100, state.actors[id].rel + delta));
     }
   }
+
+  // Schedule the REAL afternoon payoff into Afternoon Slot 4 (2:05 PM)
+  const p = choice.payoff;
+  state.chosenLunchPayoffSummary = p.summary;
+  const payoffRitual: ScheduledRitual = {
+    id: `lunch_payoff_${choice.id}`,
+    banner: p.banner,
+    subtitle: p.subtitle,
+    trigger: p.trigger,
+    triggerBadge: "LUNCH PAYOFF",
+    gatherRoom: p.roomId,
+    participants: p.participants,
+    ambientLines: p.lines,
+    baseOutput: p.outputDelta,
+    baseHeat: p.heatDelta,
+    startMin: 845,
+    endMin: 920,
+    isLunchPayoff: true,
+    payoffCashDelta: p.cashDelta,
+    payoffRelChanges: p.relChanges,
+  };
+  if (state.schedule.length >= 5) {
+    state.schedule[4] = payoffRitual;
+  } else {
+    state.schedule.push(payoffRitual);
+  }
+
+  // On Milestone Days, replace Afternoon Slot 5 (3:20 PM) with the Live On-Floor Boss Showdown!
+  const milestone = milestoneForDay(state);
+  if (milestone) {
+    const venue = currentVenue(state);
+    const allIds = venue.coworkers.map((c) => c.id);
+    const bossId = resolveMilestoneBossId(state, milestone);
+    const showdownRitual: ScheduledRitual = {
+      id: `boss_showdown_d${state.day}`,
+      banner: `SHOWDOWN: ${milestone.title.toUpperCase()}`,
+      subtitle: milestone.description,
+      trigger: "BOSS_SHOWDOWN",
+      triggerBadge: "BOSS SHOWDOWN",
+      gatherRoom: milestone.roomId,
+      participants: allIds,
+      ambientLines: [{ speakerId: bossId, text: milestone.openingLine }],
+      baseOutput: 15,
+      baseHeat: 10,
+      startMin: 920,
+      endMin: 1015,
+      isBossShowdown: true,
+    };
+    if (state.schedule.length >= 6) {
+      state.schedule[5] = showdownRitual;
+    } else {
+      state.schedule.push(showdownRitual);
+    }
+  }
+
+  state.currentLunch = undefined;
+  state.phase = "auto_afternoon";
+  state.clockMin = 780; // 1:00 PM
+  state.ritualStage = "idle";
+  state.audioQueue.push({ kind: "super" });
+  addLog(state, "LUNCH", `Picked "${choice.label}" — Payoff scheduled for 2:05 PM!`, "lunch");
+  checkHeatWriteUp(state);
+  if (state.phase === "auto_afternoon") {
+    beginNextRitualIfDue(state);
+  }
+  return true;
 }
 
-function resolveInWorldClash(state: GameState, beatIdx: number): void {
-  if (state.clashedBeats.includes(beatIdx)) return;
-  state.clashedBeats.push(beatIdx);
+function resolveMilestoneBossId(state: GameState, milestone: MilestoneDef): string {
+  if (milestone.bossId !== "dynamic_vendetta") return milestone.bossId;
+  const nonBoss = Object.values(state.actors).filter((a) => !a.isPlayer && !a.isBoss);
+  nonBoss.sort((a, b) => a.rel - b.rel);
+  return nonBoss[0]?.id ?? "trevor";
+}
+
+// Live Shift Interrupt #1: Hide / Duck Out
+export function triggerHideInterrupt(state: GameState): boolean {
+  if (
+    (state.phase !== "auto_morning" && state.phase !== "auto_afternoon") ||
+    state.interruptsLeft <= 0
+  ) {
+    return false;
+  }
+  state.interruptsLeft -= 1;
+  const venue = currentVenue(state);
+  pathActorToRoom(state, "player", venue.hideRoomId, 0);
+  state.heat = Math.max(0, state.heat - 12);
+  setSpeech(state, "player", "Brb, 'checking inventory' in the cooler!", "interrupt", 2.8);
+  spawnPopup(state, state.actors.player.x, state.actors.player.y - 36, "DUCKED OUT! -12 HEAT", "#38bdf8", true);
+  state.audioQueue.push({ kind: "interrupt" });
+  addLog(state, "INTERRUPT", "Hide / Duck Out: -12 Heat & triggered Breakroom traits!", "interrupt");
+
+  // Bonus RITUAL_BREAKROOM trigger chain!
+  runChainOnFloor(state, "RITUAL_BREAKROOM", undefined);
+  return true;
+}
+
+// Live Shift Interrupt #2: Pin It On Someone
+export function triggerPinInterrupt(state: GameState): boolean {
+  if (
+    (state.phase !== "auto_morning" && state.phase !== "auto_afternoon") ||
+    state.interruptsLeft <= 0
+  ) {
+    return false;
+  }
+  state.interruptsLeft -= 1;
+  const nonBoss = Object.values(state.actors).filter((a) => !a.isPlayer && !a.isBoss);
+  nonBoss.sort((a, b) => a.rel - b.rel);
+  const victim = nonBoss[0];
+  state.heat = Math.max(0, state.heat - 14);
+  if (victim) {
+    victim.rel = Math.max(-100, victim.rel - 14);
+    setSpeech(state, "player", `Pretty sure ${victim.name} broke that, boss!`, "interrupt", 2.8);
+    setSpeech(state, victim.id, "WAIT WHAT?! I wasn't even over there!", "boss", 2.8);
+    spawnPopup(state, victim.x, victim.y - 36, "WRITTEN UP!", "#ef4444", true);
+    state.worstSin = `Throwing ${victim.name} directly under the bus`;
+  }
+  state.audioQueue.push({ kind: "interrupt" });
+  addLog(
+    state,
+    "INTERRUPT",
+    `Pin It On ${victim?.name ?? "Rival"}: -14 Heat & triggered Coworker Written Up!`,
+    "interrupt",
+  );
+
+  // Immediately fire COWORKER_WRITTEN_UP chain!
+  runChainOnFloor(state, "COWORKER_WRITTEN_UP", victim?.id);
+  return true;
+}
+
+function checkHeatWriteUp(state: GameState): void {
+  if (state.heat < 100) return;
+  state.writeUps += 1;
+  state.heat = 55;
+  state.audioQueue.push({ kind: "alarm" });
+  const venue = currentVenue(state);
+  addLog(
+    state,
+    "WRITE-UP",
+    `${venue.heatLabel} hit 100%! Received Write-Up ${state.writeUps}/2!`,
+    "warn",
+  );
+  if (state.actors.player) {
+    spawnPopup(state, state.actors.player.x, state.actors.player.y - 44, `WRITE-UP ${state.writeUps}/2!`, "#ef4444", true);
+  }
+  if (state.writeUps >= 2) {
+    state.phase = "fired";
+    state.firedReason = `Maxed out ${venue.heatLabel} (2/2 Write-Ups) — escorted to the parking lot with a cardboard box.`;
+    state.audioQueue.push({ kind: "fired" });
+    addLog(state, "FIRED", state.firedReason, "warn");
+  }
+}
+
+function runChainOnFloor(
+  state: GameState,
+  trigger: TriggerEventType,
+  targetCoworkerId: string | undefined,
+): number {
+  const venue = currentVenue(state);
+  const bossIds = venue.coworkers.filter((c) => c.isBoss || c.isHr).map((c) => c.id);
+  const rels: Record<string, number> = {};
+  for (const a of Object.values(state.actors)) {
+    if (!a.isPlayer) rels[a.id] = a.rel;
+  }
+
+  const res = resolveTriggerChain({
+    initialEvent: trigger,
+    equipped: state.equipped,
+    currentHeat: state.heat,
+    currentOutput: state.dayOutput,
+    dayQuota: state.dayQuota,
+    currentCash: state.cash,
+    coworkerRels: rels,
+    bossIds,
+    targetCoworkerId,
+  });
+
+  // Queue staggered chain steps for juicy visual/audio playback (0.45s apart)
+  res.steps.forEach((step, idx) => {
+    state.pendingChainSteps.push({
+      step,
+      delay: idx * 0.45,
+    });
+  });
+
+  if (res.maxChain > state.dayMaxChain) state.dayMaxChain = res.maxChain;
+  if (res.maxChain > state.maxChainEver) state.maxChainEver = res.maxChain;
+  return res.totalOutput;
+}
+
+function applyChainStepVisuals(state: GameState, step: ChainStep): void {
+  state.dayOutput = Math.max(0, state.dayOutput + step.outputDelta);
+  state.cash = Math.max(0, state.cash + step.cashDelta);
+  if (step.cashDelta > 0) state.totalCashEarned += step.cashDelta;
+  state.heat = Math.max(0, Math.min(100, state.heat + step.heatDelta));
+  state.interruptsLeft += step.interruptDelta;
+
+  for (const [id, d] of Object.entries(step.relDeltas)) {
+    if (state.actors[id]) {
+      state.actors[id].rel = Math.max(-100, Math.min(100, state.actors[id].rel + d));
+    }
+  }
+
+  if (step.duckToCooler) {
+    pathActorToRoom(state, "player", currentVenue(state).hideRoomId, 0);
+  }
+
+  const p = state.actors.player;
+  if (p) {
+    const parts: string[] = [];
+    if (step.outputDelta) parts.push(`+${step.outputDelta} OUT`);
+    if (step.cashDelta > 0) parts.push(`+$${step.cashDelta}`);
+    if (step.cashDelta < 0) parts.push(`-$${Math.abs(step.cashDelta)}`);
+    if (step.heatDelta < 0) parts.push(`${step.heatDelta} HEAT`);
+    if (step.heatDelta > 0) parts.push(`+${step.heatDelta} HEAT`);
+    if (step.interruptDelta > 0) parts.push(`+1 INT`);
+
+    spawnPopup(
+      state,
+      p.x,
+      p.y - 34,
+      `${step.traitName}: ${parts.join(" · ")}`,
+      step.stepIndex >= 2 ? "#facc15" : "#4ade80",
+      step.stepIndex >= 2,
+    );
+    setSpeech(state, "player", step.quip, "chain", 2.6);
+  }
+
+  if (step.scapegoatId && state.actors[step.scapegoatId]) {
+    const victim = state.actors[step.scapegoatId];
+    spawnPopup(state, victim.x, victim.y - 32, "SCAPEGOATED!", "#f87171", true);
+    state.worstSin = `Gaslighting ${victim.name} into taking your Write-Up`;
+  }
+
+  state.chainBanner = {
+    text: step.stepIndex >= 2 ? `⚡ CHAIN x${step.stepIndex} · ${step.traitName.toUpperCase()}!` : `✦ ${step.traitName.toUpperCase()}`,
+    chainCount: step.stepIndex,
+    ttl: 1.9,
+    maxTtl: 1.9,
+  };
+
+  state.audioQueue.push({ kind: "chain", chainCount: step.stepIndex });
+  addLog(
+    state,
+    step.stepIndex >= 2 ? `CHAIN x${step.stepIndex}` : "TRAIT",
+    `${step.traitName} (Lv${step.level}) — ${step.summary}`,
+    "chain",
+  );
+  checkHeatWriteUp(state);
+}
+
+function beginNextRitualIfDue(state: GameState): void {
+  const isMorning = state.phase === "auto_morning";
+  const rangeStart = isMorning ? 0 : 3;
+  const rangeEnd = isMorning ? 3 : state.schedule.length;
+
+  const nextIdx = state.schedule.findIndex(
+    (r, idx) => idx >= rangeStart && idx < rangeEnd && idx > state.activeRitualIdx && state.clockMin >= r.startMin,
+  );
+  if (nextIdx === -1) return;
+
+  const ritual = state.schedule[nextIdx];
+  state.activeRitualIdx = nextIdx;
+  state.ritualStage = "gathering";
+  state.gatherElapsed = 0;
+  state.activeBanner = ritual.banner;
+  state.activeSubtitle = ritual.subtitle;
 
   const venue = currentVenue(state);
-  const beat = venue.rituals[beatIdx];
-  if (!beat) return;
-
-  const player = state.actors.player;
-  let opponent: ActorState | undefined;
-  if (
-    state.focusTargetId &&
-    state.actors[state.focusTargetId]?.roomId === player.roomId
-  ) {
-    opponent = state.actors[state.focusTargetId];
+  // Clear old Tribal Council vote badges
+  for (const a of Object.values(state.actors)) {
+    a.voteBadge = undefined;
+    a.carryingLaptop = Boolean(ritual.carryLaptop);
   }
-  if (!opponent) {
-    for (const cid of beat.clashCandidates) {
-      if (state.actors[cid]?.roomId === player.roomId) {
-        opponent = state.actors[cid];
-        break;
+
+  // Physically gather Player + all participating coworkers into ritual.gatherRoom!
+  pathActorToRoom(state, "player", ritual.gatherRoom, 0);
+  ritual.participants.forEach((cid, idx) => {
+    pathActorToRoom(state, cid, ritual.gatherRoom, idx + 1);
+  });
+
+  // Non-participants return to their home rooms so rooms look naturally populated
+  for (const c of venue.coworkers) {
+    if (!ritual.participants.includes(c.id)) {
+      pathActorToRoom(state, c.id, c.homeRoom, 0);
+    }
+  }
+
+  addLog(
+    state,
+    ritual.triggerBadge,
+    `${ritual.banner} (${ritual.gatherRoom.replace("_", " ")})`,
+    ritual.isBossShowdown ? "boss" : ritual.isLunchPayoff ? "lunch" : "ritual",
+  );
+}
+
+function fireCurrentRitual(state: GameState): void {
+  const ritual = state.schedule[state.activeRitualIdx];
+  if (!ritual) return;
+  state.ritualStage = "done";
+
+  // Highlight everyone gathered in this ritual
+  state.highlightActorIds = ["player", ...ritual.participants];
+  state.highlightTtl = 2.4;
+
+  // Ambient lines (up to 2 non-overlapping bubbles)
+  ritual.ambientLines.slice(0, 2).forEach((line) => {
+    setSpeech(state, line.speakerId, line.text, ritual.isBossShowdown ? "boss" : "ambient", 3.4);
+  });
+
+  // Base ritual stakes (Doctor's Note dodges Boss Check / Audit Heat!)
+  let heatHit = ritual.baseHeat;
+  let outGain = ritual.baseOutput;
+  if (
+    state.hasDoctorsNote &&
+    (ritual.trigger === "RITUAL_BOSS_CHECK" || ritual.trigger === "RITUAL_AUDIT")
+  ) {
+    state.hasDoctorsNote = false;
+    heatHit = Math.min(0, heatHit - 15);
+    outGain += 10;
+    addLog(state, "ITEM", "Fake Doctor's Note auto-dodged the Heat hit (+10 Out)!", "interrupt");
+  }
+
+  state.dayOutput = Math.max(0, state.dayOutput + outGain);
+  state.heat = Math.max(0, Math.min(100, state.heat + heatHit));
+
+  if (ritual.payoffCashDelta) {
+    state.cash = Math.max(0, state.cash + ritual.payoffCashDelta);
+    if (ritual.payoffCashDelta > 0) state.totalCashEarned += ritual.payoffCashDelta;
+  }
+  if (ritual.payoffRelChanges) {
+    for (const [id, d] of Object.entries(ritual.payoffRelChanges)) {
+      if (state.actors[id]) {
+        state.actors[id].rel = Math.max(-100, Math.min(100, state.actors[id].rel + d));
       }
     }
   }
-  if (!opponent) {
-    opponent = Object.values(state.actors).find(
-      (a) => !a.isPlayer && a.roomId === player.roomId,
+
+  // Live On-Floor Boss Showdown mechanics (including Day 10 Tribal Council KEEP/FIRE votes!)
+  const milestone = ritual.isBossShowdown ? milestoneForDay(state) : undefined;
+  if (milestone && milestone.isTribalCouncil) {
+    let keeps = 0;
+    let fires = 0;
+    for (const a of Object.values(state.actors)) {
+      if (a.isPlayer) continue;
+      const keep = a.rel >= 0;
+      a.voteBadge = keep ? "KEEP" : "FIRE";
+      if (keep) keeps++;
+      else fires++;
+    }
+    const bonus = keeps >= fires ? 35 : -15;
+    state.dayOutput = Math.max(0, state.dayOutput + bonus);
+    addLog(
+      state,
+      "TRIBAL",
+      `HR Tribal Council Vote: ${keeps} KEEP vs ${fires} FIRE (${bonus >= 0 ? "+" : ""}${bonus} Out)!`,
+      "boss",
     );
   }
-  if (!opponent) return;
 
-  const traitId = state.equipped[beatIdx % state.equipped.length] ?? state.equipped[0];
-  const trait = TRAIT_BY_ID[traitId] ?? TRAIT_CATALOG[0];
-  const { mult, relation } = counterMultiplier(trait.family, opponent.family);
-  const syns = activeSynergies(state);
-
-  let cashMult = 1;
-  let credMult = 1;
-  let powerMult = 1;
-  let allyCredHeal = 0;
-
-  for (const s of syns) {
-    if (s.cashMult) cashMult *= s.cashMult;
-    if (s.credMult) credMult *= s.credMult;
-    if (s.wildcardPowerMult) powerMult *= s.wildcardPowerMult;
-    if (s.allyCredHeal) allyCredHeal += s.allyCredHeal;
+  const p = state.actors.player;
+  if (p) {
+    spawnPopup(
+      state,
+      p.x,
+      p.y - 26,
+      `+${outGain} OUT${heatHit > 0 ? ` · +${heatHit} HEAT` : heatHit < 0 ? ` · ${heatHit} HEAT` : ""}`,
+      heatHit >= 14 ? "#fbbf24" : "#93c5fd",
+    );
   }
 
-  let agendaCashMult = 1;
-  let agendaAllyMult = 1;
-  let agendaHeatAdd = 0;
-  let agendaUndermineAdd = 0;
-  if (state.agenda === "alliances") {
-    agendaAllyMult = 1.5;
-  } else if (state.agenda === "steal_credit") {
-    agendaCashMult = 1.65;
-    agendaHeatAdd = 5;
-  } else if (state.agenda === "undermine") {
-    agendaUndermineAdd = 2;
-  } else if (state.agenda === "lay_low") {
-    agendaHeatAdd = -4;
-  }
+  // Fire the Trigger-Chain Engine!
+  const beforeSteps = state.pendingChainSteps.length;
+  const targetId = ritual.participants[0];
+  const chainOut = runChainOnFloor(state, ritual.trigger, targetId);
+  const chainCount = state.pendingChainSteps.length - beforeSteps;
 
-  const playerPower = (player.basePower + trait.power) * mult * powerMult;
-  const foePower = opponent.basePower + (state.day - venue.startDay) * 1.4;
-  const won = playerPower >= foePower * 0.92;
+  // Record this ritual for the complete EOD report
+  state.dayRitualRecords.push({
+    banner: ritual.banner,
+    triggerBadge: ritual.triggerBadge,
+    chainCount,
+    outputGained: outGain + chainOut,
+  });
 
-  state.daySummary.clashesTotal++;
-  if (won) state.daySummary.clashesWon++;
-
-  const baseCash = won ? 18 + trait.cashBonus : 8;
-  const cashGain = Math.round(baseCash * cashMult * agendaCashMult);
-  const credGain = Math.round((won ? 7 : 2) * credMult + (relTier(opponent.rel) === "Ally" ? allyCredHeal : 0));
-
-  let relDelta = Math.round((trait.allyBonus + (won ? 4 : -2)) * agendaAllyMult);
-  if (state.agenda === "steal_credit") relDelta -= 8;
-  if (state.agenda === "alliances" && relDelta < 6) relDelta = 8;
-
-  const undermineGain = Math.max(
-    0,
-    (won ? Math.ceil(trait.undermineBonus * 0.5) : 0) + agendaUndermineAdd,
-  );
-  const heatDelta = trait.heatDelta + agendaHeatAdd + (won ? 0 : 4);
-
-  state.cash += cashGain;
-  state.credibility += credGain;
-  state.undermineStacks += undermineGain;
-  opponent.rel = clampRel(opponent.rel + relDelta);
-  const actualHeat = applyHeat(state, heatDelta);
-
-  state.daySummary.cashEarned += cashGain;
-  state.daySummary.credEarned += credGain;
-  state.daySummary.undermineGained += undermineGain;
-
-  player.speech = { text: trait.quip, ttl: 2.8, tone: "clash" };
-  const foeDef = venue.coworkers.find((c) => c.id === opponent!.id);
-  const foeQuip =
-    foeDef?.signatureQuips[beatIdx % foeDef.signatureQuips.length] ??
-    "Let's circle back!";
-  opponent.speech = { text: foeQuip, ttl: 2.8, tone: "clash" };
-
-  const midX = (player.x + opponent.x) / 2;
-  const midY = (player.y + opponent.y) / 2;
-  state.clashHighlight = {
-    x: midX,
-    y: midY,
-    otherId: opponent.id,
-    ttl: 2.1,
-    relation,
-    traitName: trait.name,
-  };
-
-  if (relation === "counter") {
-    addPopup(state, midX, midY - 46, "COUNTER! " + trait.name, "#facc15", true);
-    state.soundQueue.push("super");
-  } else if (relation === "blocked") {
-    addPopup(state, midX, midY - 46, "BLOCKED!", "#f87171", true);
-    state.soundQueue.push("resist");
-  } else {
-    addPopup(state, midX, midY - 46, trait.name, "#93c5fd", false);
-    state.soundQueue.push("hit");
-  }
-
-  addPopup(state, player.x, player.y - 26, "+$" + cashGain, "#4ade80", false);
-  if (relDelta >= 4) {
-    addPopup(state, opponent.x, opponent.y - 28, "+" + relDelta + " ALLY", "#34d399", false);
-  } else if (relDelta <= -4) {
-    addPopup(state, opponent.x, opponent.y - 28, relDelta + " GRUDGE", "#fb7185", false);
-  }
-  if (actualHeat > 0) {
-    addPopup(state, player.x + 26, player.y - 12, "+" + actualHeat + " HEAT", "#f97316", false);
-  }
-
-  const tag = relation === "counter" ? " [COUNTER!]" : relation === "blocked" ? " [BLOCKED]" : "";
-  addTicker(
-    state,
-    "You used " + trait.name + " vs " + opponent.name + tag + " -> +$" + cashGain + ", " + (relDelta >= 0 ? "+" : "") + relDelta + " Rel.",
-    won ? "good" : "bad",
-  );
-}
-
-function resolveMilestoneShowdown(state: GameState, milestone: MilestoneDef): void {
-  const venue = currentVenue(state);
-
-  let bossActor: ActorState | undefined;
-  if (milestone.bossId === "dynamic_vendetta") {
-    const nonBosses = venue.coworkers
-      .filter((c) => !c.isBoss && !c.isHr)
-      .map((c) => state.actors[c.id])
-      .filter(Boolean);
-    nonBosses.sort((a, b) => a.rel - b.rel);
-    bossActor = nonBosses[0];
-  } else {
-    bossActor = state.actors[milestone.bossId];
-  }
-  if (!bossActor) return;
-
-  const syns = activeSynergies(state);
-  const bossPowerMult = syns.reduce((m, s) => m * (s.bossPowerMult ?? 1), 1);
-  const allyVoteBonus = syns.reduce((b, s) => b + (s.allyVoteBonus ?? 0), 0);
-
-  let votes: ShowdownResult["votes"];
-  let voteSwing = 0;
-  if (milestone.isTribalCouncil) {
-    votes = [];
-    for (const c of venue.coworkers) {
-      if (c.isHr) continue;
-      const actor = state.actors[c.id];
-      if (!actor) continue;
-      const isKeep = actor.rel >= 5;
-      const weight = isKeep && relTier(actor.rel) === "Ally" ? 1 + allyVoteBonus : 1;
-      actor.voteBadge = isKeep ? "KEEP" : "FIRE";
-      votes.push({
-        coworkerId: c.id,
-        name: c.name,
-        vote: isKeep ? "KEEP" : "FIRE",
-        weight,
-      });
-      voteSwing += isKeep ? weight * 12 : -10;
-    }
-  }
-
-  const traitPowerSum = state.equipped.reduce(
-    (sum, id) => sum + (TRAIT_BY_ID[id]?.power ?? 12),
-    0,
-  );
-  const alliesCount = venue.coworkers.filter(
-    (c) => !c.isBoss && !c.isHr && relTier(state.actors[c.id]?.rel ?? 0) === "Ally",
-  ).length;
-  const vendettasCount = venue.coworkers.filter(
-    (c) => !c.isBoss && !c.isHr && relTier(state.actors[c.id]?.rel ?? 0) === "Vendetta",
-  ).length;
-
-  const playerScore = Math.round(
-    (traitPowerSum + state.credibility * 0.45 + alliesCount * 16 + state.undermineStacks * 7 + voteSwing) *
-      bossPowerMult,
-  );
-  const bossScore = Math.round(
-    bossActor.basePower * 3.1 + vendettasCount * 12 + state.heat * 0.25,
-  );
-
-  const won = playerScore >= bossScore;
-  const rewardCash = won ? milestone.rewardCash : Math.round(milestone.rewardCash * 0.25);
-
-  state.cash += rewardCash;
-  state.daySummary.cashEarned += rewardCash;
-  if (won) {
-    state.credibility += 20;
-    state.daySummary.credEarned += 20;
-    applyHeat(state, -14);
-    state.undermineStacks = Math.max(0, state.undermineStacks - 4);
-    state.soundQueue.push("win");
-  } else {
-    applyHeat(state, 18);
-    state.soundQueue.push("alarm");
-  }
-
-  state.daySummary.showdown = {
-    title: milestone.title,
-    bossName: bossActor.name,
-    won,
-    headline: won ? milestone.winHeadline : milestone.loseHeadline,
-    rewardCash,
-    playerScore,
-    bossScore,
-    votes,
-  };
-
-  bossActor.speech = {
-    text: won ? "Wait—how did you get those receipts?!" : "Better luck next review!",
-    ttl: 3.5,
-    tone: "boss",
-  };
-  addPopup(
-    state,
-    bossActor.x,
-    bossActor.y - 42,
-    won ? "SHOWDOWN WON! +$" + rewardCash : "SHOWDOWN LOST!",
-    won ? "#4ade80" : "#f87171",
-    true,
-  );
-  addTicker(
-    state,
-    "SHOWDOWN (" + milestone.title + "): " + (won ? milestone.winHeadline : milestone.loseHeadline),
-    "boss",
-  );
-}
-
-function finalizeEod(state: GameState): void {
-  const venue = currentVenue(state);
-  const milestone = getTodayMilestone(state);
+  // Resolve Milestone outcome banner on floor
   if (milestone) {
-    resolveMilestoneShowdown(state, milestone);
-  }
-
-  const flips: DaySummary["relFlips"] = [];
-  for (const c of venue.coworkers) {
-    const actor = state.actors[c.id];
-    if (!actor) continue;
-    const before = state.dayStartRel[c.id] ?? "Neutral";
-    const after = relTier(actor.rel);
-    if (before !== after) {
-      flips.push({ name: c.name, from: before, to: after, rel: actor.rel });
+    const projectedOut = state.dayOutput + chainOut;
+    const won = projectedOut >= milestone.bonusOutputTarget * 0.85 && state.heat < 95;
+    state.pendingMilestoneOutcome = {
+      won,
+      headline: won ? milestone.winHeadline : milestone.loseHeadline,
+      rewardCash: won ? milestone.rewardCash : 0,
+    };
+    if (won) {
+      state.cash += milestone.rewardCash;
+      state.totalCashEarned += milestone.rewardCash;
+      state.audioQueue.push({ kind: "win" });
+      if (p) spawnPopup(state, p.x, p.y - 54, `SHOWDOWN WON! +$${milestone.rewardCash}`, "#4ade80", true);
+      addLog(state, "SHOWDOWN", milestone.winHeadline, "boss");
+    } else {
+      state.audioQueue.push({ kind: "alarm" });
+      if (p) spawnPopup(state, p.x, p.y - 54, "SHOWDOWN LOST!", "#ef4444", true);
+      addLog(state, "SHOWDOWN", milestone.loseHeadline, "warn");
     }
   }
-  state.daySummary.relFlips = flips;
-  state.phase = "eod_report";
+
+  checkHeatWriteUp(state);
 }
 
-function openLunchBreak(state: GameState): void {
-  const venue = currentVenue(state);
-  const eventIdx = Math.max(0, state.day - venue.startDay) % venue.lunchEvents.length;
-  state.activeLunchEvent = venue.lunchEvents[eventIdx];
-  state.lunchResolvedText = null;
-  state.currentRitualBanner = "LUNCH BREAK (12:00 PM)";
-  state.currentRitualSubtitle =
-    venue.id === "liquor_store"
-      ? "Counter sub sandwiches & back-office schemes"
-      : "Sad desk salads & breakroom alliances";
-  state.phase = "lunch_break";
-  addTicker(state, "12:00 PM — Lunch Break! Everyone drifts to the breakroom.", "ritual");
-  state.soundQueue.push("tap");
+function finishDayEod(state: GameState): void {
+  // Flush any remaining pending chain steps immediately so EOD totals are exact
+  while (state.pendingChainSteps.length > 0) {
+    const next = state.pendingChainSteps.shift()!;
+    applyChainStepVisuals(state, next.step);
+    if (isFired(state)) return;
+  }
+
+  // Trigger EOD_EVAL (e.g., Unpaid Overtime emergency boost!)
+  runChainOnFloor(state, "EOD_EVAL", undefined);
+  while (state.pendingChainSteps.length > 0) {
+    const next = state.pendingChainSteps.shift()!;
+    applyChainStepVisuals(state, next.step);
+    if (isFired(state)) return;
+  }
+
+  const quotaMet = state.dayOutput >= state.dayQuota;
+  let basePay = 0;
+  let overachieverBonus = 0;
+  let writeUpAdded = false;
+
+  if (quotaMet) {
+    basePay = state.stage === "liquor_store" ? 55 : 75;
+    overachieverBonus = Math.min(45, Math.floor((state.dayOutput - state.dayQuota) / 4));
+    state.cash += basePay + overachieverBonus;
+    state.totalCashEarned += basePay + overachieverBonus;
+    state.audioQueue.push({ kind: "win" });
+  } else {
+    state.writeUps += 1;
+    writeUpAdded = true;
+    state.audioQueue.push({ kind: "alarm" });
+    addLog(
+      state,
+      "MISSED QUOTA",
+      `Missed Daily Quota (${state.dayOutput}/${state.dayQuota}) — Write-Up ${state.writeUps}/2!`,
+      "warn",
+    );
+  }
+
+  const milestoneBonus = state.pendingMilestoneOutcome?.rewardCash ?? 0;
+  const promotedToCorporate = state.day === 3 && state.writeUps < 2;
+
+  state.lastSummary = {
+    day: state.day,
+    quotaMet,
+    output: state.dayOutput,
+    quota: state.dayQuota,
+    basePay,
+    overachieverBonus,
+    milestoneBonus,
+    maxChain: state.dayMaxChain,
+    writeUpAdded,
+    ritualsSurvived: [...state.dayRitualRecords],
+    lunchPayoffSummary: state.chosenLunchPayoffSummary,
+    milestoneHeadline: state.pendingMilestoneOutcome?.headline,
+    promotedToCorporate,
+  };
+
+  if (state.writeUps >= 2) {
+    state.phase = "fired";
+    state.firedReason = `Missed Day ${state.day} Quota (${state.dayOutput}/${state.dayQuota}) for Write-Up 2/2. Your badge stopped working at 5:01 PM.`;
+    state.audioQueue.push({ kind: "fired" });
+    return;
+  }
+
+  if (state.day >= 12 && quotaMet) {
+    state.phase = "victory";
+    state.audioQueue.push({ kind: "win" });
+    return;
+  }
+
+  state.phase = "eod";
 }
 
-export function stepShift(state: GameState, dtSeconds: number): void {
-  const visualDt = Math.min(0.1, dtSeconds);
-  for (let i = state.popups.length - 1; i >= 0; i--) {
-    state.popups[i].ttl -= visualDt;
-    state.popups[i].y -= visualDt * 22;
-    if (state.popups[i].ttl <= 0) state.popups.splice(i, 1);
-  }
-  if (state.clashHighlight) {
-    state.clashHighlight.ttl -= visualDt;
-    if (state.clashHighlight.ttl <= 0) state.clashHighlight = null;
-  }
+export function advanceToNextDay(state: GameState): void {
+  if (state.phase !== "eod") return;
+  const prevIds = state.schedule.map((r) => r.id);
+  const prevRels: Record<string, number> = {};
   for (const a of Object.values(state.actors)) {
+    if (!a.isPlayer) prevRels[a.id] = a.rel;
+  }
+
+  state.day += 1;
+  const nextVenue = venueForDay(state.day);
+  const switchedStage = nextVenue.id !== state.stage;
+  state.stage = nextVenue.id;
+
+  // Cool Heat slightly overnight (-15), reset daily counters
+  state.heat = Math.max(5, switchedStage ? 10 : state.heat - 15);
+  state.dayOutput = 0;
+  state.dayQuota = dailyQuota(state.day);
+  state.dayMaxChain = 0;
+  state.interruptsLeft = 2;
+  state.pinArmed = false;
+  state.itemsBoughtToday = [];
+  state.hasDoctorsNote = false;
+  state.dayRitualRecords = [];
+  state.chosenLunchPayoffSummary = undefined;
+  state.pendingMilestoneOutcome = undefined;
+
+  state.prevDayRitualIds = prevIds;
+  state.forecast = pickForecast(nextVenue, state.day, state.runSeed);
+  state.schedule = buildDailySchedule(
+    nextVenue,
+    state.day,
+    state.forecast,
+    prevIds,
+    state.runSeed,
+  );
+  state.activeRitualIdx = -1;
+  state.ritualStage = "idle";
+  state.clockMin = 540;
+  state.activeBanner = "MORNING BRIEFING";
+  state.activeSubtitle = state.forecast.headline;
+
+  if (switchedStage) {
+    state.actors = buildActorsForVenue(nextVenue);
+    // Sync player badge color
+    const firstDef = TRAIT_MAP[state.equipped[0]?.id];
+    if (firstDef && state.actors.player) {
+      state.actors.player.family = firstDef.family;
+    }
+    // Reset Write-Ups on promotion to Corporate Office (fresh HR file!)
+    state.writeUps = 0;
+    addLog(state, "PROMOTED", "Welcome to Apex Synergy Corp! Fresh HR file (0/2 Write-Ups).", "boss");
+  } else {
+    state.actors = buildActorsForVenue(nextVenue, prevRels);
+    const firstDef = TRAIT_MAP[state.equipped[0]?.id];
+    if (firstDef && state.actors.player) {
+      state.actors.player.family = firstDef.family;
+    }
+  }
+
+  state.shopTraits = rollShop(state.equipped, state.runSeed + state.day * 71);
+  state.phase = "morning";
+  addLog(state, "FORECAST", `Day ${state.day}: ${state.forecast.headline}`, "ritual");
+}
+
+function isFired(state: GameState): boolean {
+  return state.phase === "fired";
+}
+
+// Per-frame simulation tick (dt in real seconds)
+export function stepSimulation(state: GameState, dt: number): void {
+  if (state.paused) return;
+  if (state.phase !== "auto_morning" && state.phase !== "auto_afternoon") return;
+
+  const simDt = Math.min(0.1, dt) * state.speed;
+
+  // 1. Move all actors along their pathfinding waypoints
+  const walkSpeed = 185; // px/sec
+  for (const a of Object.values(state.actors)) {
+    if (a.path.length > 0) {
+      const target = a.path[0];
+      const dx = target.x - a.x;
+      const dy = target.y - a.y;
+      const dist = Math.hypot(dx, dy);
+      const step = walkSpeed * simDt;
+      if (Math.abs(dx) > 1) a.facing = dx > 0 ? 1 : -1;
+      a.walkCycle += simDt * 12;
+      if (dist <= step) {
+        a.x = target.x;
+        a.y = target.y;
+        a.path.shift();
+      } else {
+        a.x += (dx / dist) * step;
+        a.y += (dy / dist) * step;
+      }
+    }
+
     if (a.speech) {
-      a.speech.ttl -= visualDt;
+      a.speech.ttl -= dt;
       if (a.speech.ttl <= 0) a.speech = undefined;
     }
   }
 
-  if (state.paused) return;
-  if (state.phase !== "morning_auto" && state.phase !== "afternoon_auto") return;
+  // 2. Decay floating popups, chain banner, and highlight rings
+  for (let i = state.popups.length - 1; i >= 0; i--) {
+    const p = state.popups[i];
+    p.y -= 24 * dt;
+    p.ttl -= dt;
+    if (p.ttl <= 0) state.popups.splice(i, 1);
+  }
+  if (state.chainBanner) {
+    state.chainBanner.ttl -= dt;
+    if (state.chainBanner.ttl <= 0) state.chainBanner = undefined;
+  }
+  if (state.highlightTtl > 0) {
+    state.highlightTtl -= dt;
+    if (state.highlightTtl <= 0) state.highlightActorIds = [];
+  }
 
-  const simDt = visualDt * state.speed;
-  state.clockMin += simDt * 11;
-
-  const walkSpeed = 165 * state.speed;
-  for (const a of Object.values(state.actors)) {
-    if (a.path.length === 0) continue;
-    let remaining = walkSpeed * visualDt;
-    while (remaining > 0 && a.path.length > 0) {
-      const next = a.path[0];
-      const dx = next.x - a.x;
-      const dy = next.y - a.y;
-      const dist = Math.hypot(dx, dy);
-      if (dist <= remaining) {
-        a.x = next.x;
-        a.y = next.y;
-        remaining -= dist;
-        a.path.shift();
-      } else {
-        a.x += (dx / dist) * remaining;
-        a.y += (dy / dist) * remaining;
-        remaining = 0;
-      }
-      if (Math.abs(dx) > 0.5) a.facing = dx >= 0 ? 1 : -1;
-      a.walkCycle += visualDt * 10 * state.speed;
+  // 3. Process staggered pending ChainSteps
+  if (state.pendingChainSteps.length > 0) {
+    for (const item of state.pendingChainSteps) {
+      item.delay -= simDt;
+    }
+    while (state.pendingChainSteps.length > 0 && state.pendingChainSteps[0].delay <= 0) {
+      const ready = state.pendingChainSteps.shift()!;
+      applyChainStepVisuals(state, ready.step);
+      if (isFired(state)) return;
     }
   }
 
-  const venue = currentVenue(state);
+  // 4. Staged Ritual Gathering → Firing
+  if (state.ritualStage === "gathering") {
+    state.gatherElapsed += simDt;
+    const ritual = state.schedule[state.activeRitualIdx];
+    const playerArrived = state.actors.player.path.length === 0;
+    const participantsArrived = ritual
+      ? ritual.participants.every((id) => (state.actors[id]?.path.length ?? 0) === 0)
+      : true;
 
-  if (state.phase === "morning_auto" && state.clockMin >= 720) {
+    if ((playerArrived && participantsArrived) || state.gatherElapsed >= 2.2) {
+      fireCurrentRitual(state);
+      if (isFired(state)) return;
+    }
+  }
+
+  // 5. Advance Workday Clock (~11 game minutes per real second at 1x -> ~16s morning, ~21s afternoon)
+  const minsPerSec = 11;
+  state.clockMin += minsPerSec * simDt;
+
+  beginNextRitualIfDue(state);
+
+  // 6. Phase Transitions: 12:00 PM Lunch Break & 5:00 PM EOD Report
+  if (state.phase === "auto_morning" && state.clockMin >= 720) {
     state.clockMin = 720;
-    openLunchBreak(state);
-    return;
-  }
-
-  if (state.phase === "afternoon_auto" && state.clockMin >= 1020) {
+    // Flush any pending chain steps before opening Lunch
+    while (state.pendingChainSteps.length > 0) {
+      const ready = state.pendingChainSteps.shift()!;
+      applyChainStepVisuals(state, ready.step);
+      if (isFired(state)) return;
+    }
+    const venue = currentVenue(state);
+    state.currentLunch = venue.lunchEvents[(state.day - venue.startDay + state.runSeed) % venue.lunchEvents.length];
+    state.phase = "lunch";
+    state.audioQueue.push({ kind: "tap" });
+  } else if (state.phase === "auto_afternoon" && state.clockMin >= 1020) {
     state.clockMin = 1020;
-    finalizeEod(state);
-    return;
-  }
-
-  const beatIdx = findBeatIndexForTime(venue, state.clockMin);
-  if (beatIdx !== state.currentRitualIndex) {
-    assignActorsToBeat(state, beatIdx);
-  }
-
-  const beat = venue.rituals[beatIdx];
-  if (beat) {
-    const progress = (state.clockMin - beat.startMin) / Math.max(1, beat.endMin - beat.startMin);
-    if (progress >= 0.22) {
-      triggerAmbientForBeat(state, beatIdx);
-    }
-    if (progress >= 0.55) {
-      resolveInWorldClash(state, beatIdx);
-    }
+    finishDayEod(state);
   }
 }
 
-export function saveGame(state: GameState): void {
+export function saveState(state: GameState): void {
   try {
-    if (typeof localStorage === "undefined") return;
-    const payload = {
-      version: 3,
-      stage: state.stage,
-      day: state.day,
-      endless: state.endless,
-      cash: state.cash,
-      credibility: state.credibility,
-      heat: state.heat,
-      undermineStacks: state.undermineStacks,
-      agenda: state.agenda,
-      focusTargetId: state.focusTargetId,
-      equipped: state.equipped,
-      muted: state.muted,
-      speed: state.speed,
-      seed: state.seed,
-      rels: Object.fromEntries(
-        Object.values(state.actors)
-          .filter((a) => !a.isPlayer)
-          .map((a) => [a.id, a.rel]),
-      ),
-    };
-    localStorage.setItem(SAVE_KEY, JSON.stringify(payload));
+    localStorage.setItem(SAVE_KEY, JSON.stringify(state));
   } catch {
-    // Ignore storage errors
+    // ignore storage quota errors
   }
 }
 
-export function loadSavedGame(): GameState | null {
+export function loadState(): GameState {
   try {
-    if (typeof localStorage === "undefined") return null;
     const raw = localStorage.getItem(SAVE_KEY);
-    if (!raw) return null;
-    const data = JSON.parse(raw);
-    if (!data || data.version !== 3 || !VENUES[data.stage as StageId]) {
-      return null;
-    }
-    const state = createNewGame(data.stage as StageId, Number(data.seed) || 1337);
-    state.day = Math.max(VENUES[state.stage].startDay, Number(data.day) || VENUES[state.stage].startDay);
-    state.endless = Boolean(data.endless);
-    state.cash = Math.max(0, Number(data.cash) || 0);
-    state.credibility = Math.max(0, Number(data.credibility) || 0);
-    state.heat = Math.max(0, Math.min(100, Number(data.heat) || 0));
-    state.undermineStacks = Math.max(0, Number(data.undermineStacks) || 0);
-    if (data.agenda && AGENDAS[data.agenda as DailyAgenda]) {
-      state.agenda = data.agenda as DailyAgenda;
-    }
-    state.focusTargetId = typeof data.focusTargetId === "string" ? data.focusTargetId : null;
-    if (Array.isArray(data.equipped)) {
-      const valid = data.equipped.filter((id: unknown) => typeof id === "string" && TRAIT_BY_ID[id]);
-      if (valid.length > 0) state.equipped = valid.slice(0, 4);
-    }
-    state.muted = Boolean(data.muted);
-    if (data.speed === 1 || data.speed === 2 || data.speed === 4) {
-      state.speed = data.speed;
-    }
-    if (data.rels && typeof data.rels === "object") {
-      for (const [id, rel] of Object.entries(data.rels)) {
-        if (state.actors[id] && typeof rel === "number") {
-          state.actors[id].rel = clampRel(rel);
-        }
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<GameState>;
+      if (parsed && parsed.version === 4 && parsed.actors && parsed.schedule && parsed.forecast) {
+        return {
+          ...(parsed as GameState),
+          audioQueue: [],
+          pendingChainSteps: parsed.pendingChainSteps ?? [],
+        };
       }
     }
-    state.phase = "morning_briefing";
-    rollShopOffers(state);
-    return state;
   } catch {
-    return null;
+    // fallback cleanly to a fresh v4 game
   }
+  return createNewGame();
 }
 
 export function clearSave(): void {
   try {
-    if (typeof localStorage !== "undefined") {
-      localStorage.removeItem(SAVE_KEY);
-    }
+    localStorage.removeItem(SAVE_KEY);
   } catch {
-    // Ignore
+    // ignore
   }
 }

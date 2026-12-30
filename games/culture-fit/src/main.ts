@@ -1,618 +1,663 @@
 import "@fontsource-variable/space-grotesk";
 import "@fontsource-variable/plus-jakarta-sans";
 import "./ui/style.css";
-import { FAMILIES, TRAIT_BY_ID } from "./data/traits";
+
 import {
-  AGENDAS,
   activeSynergies,
-  advanceAfterEod,
+  FAMILIES,
+  OFFICE_ITEMS,
+  SYNERGIES,
+  TRAIT_MAP,
+  type OfficeItemDef,
+} from "./data/traits";
+import {
+  advanceToNextDay,
+  buyOfficeItem,
   buyTrait,
+  chooseLunchOption,
   clearSave,
-  clockInMorning,
-  continueEndlessWallStreet,
   createNewGame,
   currentVenue,
   formatClock,
-  getNextMilestone,
-  getShiftForecast,
-  getTodayMilestone,
-  loadSavedGame,
-  pickLunchChoice,
-  relTier,
-  removeTrait,
-  reorderTrait,
+  loadState,
+  milestoneForDay,
   rerollShop,
-  returnFromLunch,
-  saveGame,
-  startStage,
-  stepShift,
-  type DailyAgenda,
+  saveState,
+  sellTrait,
+  startMorningShift,
+  stepSimulation,
+  triggerHideInterrupt,
+  triggerPinInterrupt,
   type GameState,
 } from "./engine/simulation";
-import { playSound, unlockAudio } from "./ui/audio";
+import { playChainChime, playSound, unlockAudio } from "./ui/audio";
 import { renderVenueCanvas } from "./ui/venueRenderer";
 
-const hudEl = document.getElementById("hud")!;
+const hudEl = document.getElementById("hud") as HTMLElement;
 const canvasEl = document.getElementById("venue-canvas") as HTMLCanvasElement;
-const overlayEl = document.getElementById("overlay")!;
-const tickerEl = document.getElementById("ticker")!;
+const overlayEl = document.getElementById("overlay") as HTMLElement;
+const tickerEl = document.getElementById("ticker") as HTMLElement;
 
-const existingSave = loadSavedGame();
-let state: GameState = createNewGame("liquor_store", Date.now() >>> 0);
-let showLunchTweak = false;
-let lastRenderedOverlayKey = "";
+let state: GameState = loadState();
+let lastRenderedPhase = "";
+let lastLogCount = -1;
+let logDrawerOpen = false;
 
-function esc(s: string): string {
-  return s
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;");
+// Build stable HUD DOM once (zero innerHTML thrashing so speed/interrupt clicks NEVER drop!)
+interface HudRefs {
+  venuePill: HTMLSpanElement;
+  clockSpan: HTMLSpanElement;
+  bannerSpan: HTMLSpanElement;
+  quotaWrap: HTMLDivElement;
+  quotaText: HTMLSpanElement;
+  quotaFill: HTMLDivElement;
+  heatPill: HTMLSpanElement;
+  writeUpPill: HTMLSpanElement;
+  cashPill: HTMLSpanElement;
+  hideBtn: HTMLButtonElement;
+  pinBtn: HTMLButtonElement;
+  speedBtns: Record<1 | 2 | 4, HTMLButtonElement>;
+  pauseBtn: HTMLButtonElement;
+  muteBtn: HTMLButtonElement;
 }
 
-function renderHud(): void {
+interface TickerRefs {
+  tag: HTMLSpanElement;
+  text: HTMLSpanElement;
+  toggleBtn: HTMLButtonElement;
+  drawer: HTMLDivElement;
+}
+
+function initHud(): HudRefs {
+  hudEl.innerHTML = `
+    <div class="hud-group">
+      <span class="hud-pill venue" id="h-venue"></span>
+      <div class="ritual-banner">
+        <span class="ritual-clock" id="h-clock">9:00 AM</span>
+        <span id="h-banner">MORNING BRIEFING</span>
+      </div>
+    </div>
+    <div class="hud-group">
+      <div class="quota-wrap" id="h-quota-wrap">
+        <span id="h-quota-text">OUT 0/90</span>
+        <div class="quota-bar"><div class="quota-fill" id="h-quota-fill"></div></div>
+      </div>
+      <span class="hud-pill heat-low" id="h-heat">HEAT 10%</span>
+      <span class="hud-pill writeups" id="h-writeups">📋 0/2</span>
+      <span class="hud-pill cash" id="h-cash">$75</span>
+    </div>
+    <div class="hud-controls">
+      <button class="ctrl-btn int-hide" id="btn-int-hide" title="Duck to Cooler/Breakroom (-12 Heat + Breakroom trigger)">🧊 Hide (2)</button>
+      <button class="ctrl-btn int-pin" id="btn-int-pin" title="Deflect Heat onto rival (-14 Heat + Written Up chain)">👉 Pin It (2)</button>
+      <button class="ctrl-btn active" id="btn-spd-1">1x</button>
+      <button class="ctrl-btn" id="btn-spd-2">2x</button>
+      <button class="ctrl-btn" id="btn-spd-4">4x</button>
+      <button class="ctrl-btn" id="btn-pause">⏸</button>
+      <button class="ctrl-btn" id="btn-mute">🔊</button>
+    </div>
+  `;
+
+  const refs: HudRefs = {
+    venuePill: hudEl.querySelector("#h-venue")!,
+    clockSpan: hudEl.querySelector("#h-clock")!,
+    bannerSpan: hudEl.querySelector("#h-banner")!,
+    quotaWrap: hudEl.querySelector("#h-quota-wrap")!,
+    quotaText: hudEl.querySelector("#h-quota-text")!,
+    quotaFill: hudEl.querySelector("#h-quota-fill")!,
+    heatPill: hudEl.querySelector("#h-heat")!,
+    writeUpPill: hudEl.querySelector("#h-writeups")!,
+    cashPill: hudEl.querySelector("#h-cash")!,
+    hideBtn: hudEl.querySelector("#btn-int-hide")!,
+    pinBtn: hudEl.querySelector("#btn-int-pin")!,
+    speedBtns: {
+      1: hudEl.querySelector("#btn-spd-1")!,
+      2: hudEl.querySelector("#btn-spd-2")!,
+      4: hudEl.querySelector("#btn-spd-4")!,
+    },
+    pauseBtn: hudEl.querySelector("#btn-pause")!,
+    muteBtn: hudEl.querySelector("#btn-mute")!,
+  };
+
+  refs.hideBtn.addEventListener("click", () => {
+    unlockAudio();
+    if (triggerHideInterrupt(state)) {
+      saveState(state);
+      updateHud();
+    }
+  });
+
+  refs.pinBtn.addEventListener("click", () => {
+    unlockAudio();
+    if (triggerPinInterrupt(state)) {
+      saveState(state);
+      updateHud();
+    }
+  });
+
+  ([1, 2, 4] as const).forEach((spd) => {
+    refs.speedBtns[spd].addEventListener("click", () => {
+      unlockAudio();
+      state.speed = spd;
+      state.paused = false;
+      updateHud();
+    });
+  });
+
+  refs.pauseBtn.addEventListener("click", () => {
+    unlockAudio();
+    state.paused = !state.paused;
+    updateHud();
+  });
+
+  refs.muteBtn.addEventListener("click", () => {
+    unlockAudio();
+    state.muted = !state.muted;
+    updateHud();
+  });
+
+  return refs;
+}
+
+function initTicker(): TickerRefs {
+  tickerEl.innerHTML = `
+    <div class="ticker-bar">
+      <div class="ticker-latest">
+        <span class="ticker-tag" id="t-tag">SHIFT</span>
+        <span id="t-text">Prep your Trigger-Chain build in the Morning Briefing.</span>
+      </div>
+      <button class="ctrl-btn" id="btn-log-toggle">Log (0) ▲</button>
+    </div>
+    <div class="log-drawer hidden" id="t-drawer"></div>
+  `;
+
+  const refs: TickerRefs = {
+    tag: tickerEl.querySelector("#t-tag")!,
+    text: tickerEl.querySelector("#t-text")!,
+    toggleBtn: tickerEl.querySelector("#btn-log-toggle")!,
+    drawer: tickerEl.querySelector("#t-drawer")!,
+  };
+
+  refs.toggleBtn.addEventListener("click", () => {
+    logDrawerOpen = !logDrawerOpen;
+    refs.drawer.classList.toggle("hidden", !logDrawerOpen);
+    refs.toggleBtn.textContent = `Log (${state.shiftLog.length}) ${logDrawerOpen ? "▼" : "▲"}`;
+  });
+
+  return refs;
+}
+
+const hud = initHud();
+const ticker = initTicker();
+
+function updateHud(): void {
   const venue = currentVenue(state);
-  const heatClass =
-    state.heat >= 70 ? "heat-high" : state.heat >= 40 ? "heat-mid" : "heat-low";
-  const clockLabel = formatClock(state.clockMin);
+  const stageDay = state.day - venue.startDay + 1;
+  const stageTotal = venue.endDay - venue.startDay + 1;
+  hud.venuePill.textContent = `${venue.id === "liquor_store" ? "Slick Rick's" : "Apex Synergy"} · Day ${state.day} (${stageDay}/${stageTotal})`;
+  hud.clockSpan.textContent = formatClock(state.clockMin);
+  hud.bannerSpan.textContent = state.activeBanner;
 
-  hudEl.innerHTML =
-    '<div class="hud-group">' +
-      '<span class="hud-pill venue">' + esc(venue.name) + " · Day " + state.day + (state.endless ? " (Endless)" : "") + "</span>" +
-      '<span class="hud-pill cash">$' + state.cash + "</span>" +
-      '<span class="hud-pill cred">Cred ' + state.credibility + "</span>" +
-      '<span class="hud-pill ' + heatClass + '">' + esc(venue.heatLabel) + ": " + state.heat + "%</span>" +
-    "</div>" +
-    '<div class="ritual-banner" title="' + esc(state.currentRitualSubtitle) + '">' +
-      '<span class="ritual-clock">' + clockLabel + "</span>" +
-      "<span>·</span>" +
-      "<span>" + esc(state.currentRitualBanner) + "</span>" +
-    "</div>" +
-    '<div class="hud-controls">' +
-      ([1, 2, 4] as const)
-        .map(
-          (sp) =>
-            '<button class="ctrl-btn ' +
-            (state.speed === sp ? "active" : "") +
-            '" data-speed="' +
-            sp +
-            '">' +
-            sp +
-            "x</button>",
-        )
-        .join("") +
-      '<button class="ctrl-btn ' + (state.paused ? "active" : "") + '" data-action="pause">' + (state.paused ? "Resume" : "Pause") + "</button>" +
-      '<button class="ctrl-btn" data-action="mute">' + (state.muted ? "Muted" : "SFX") + "</button>" +
-    "</div>";
-}
+  const pct = Math.min(100, Math.round((state.dayOutput / Math.max(1, state.dayQuota)) * 100));
+  hud.quotaText.textContent = `OUT ${state.dayOutput}/${state.dayQuota}`;
+  hud.quotaFill.style.width = `${pct}%`;
+  hud.quotaWrap.classList.toggle("met", state.dayOutput >= state.dayQuota);
 
-function renderTicker(): void {
-  const top = state.ticker[0];
-  if (!top) return;
-  tickerEl.innerHTML =
-    '<span class="ticker-tag">' + esc(top.timeLabel) + "</span>" +
-    '<span class="ticker-text ticker-' + top.tone + '">' + esc(top.text) + "</span>";
-}
+  hud.heatPill.textContent = `${venue.id === "liquor_store" ? "SUSPICION" : "HR HEAT"} ${Math.round(state.heat)}%`;
+  hud.heatPill.className =
+    "hud-pill " + (state.heat >= 70 ? "heat-high" : state.heat >= 40 ? "heat-mid" : "heat-low");
 
-function traitLoadoutHtml(): string {
-  const syns = activeSynergies(state);
-  const slots = state.equipped
-    .map((id, i) => {
-      const t = TRAIT_BY_ID[id];
-      if (!t) return "";
-      const fam = FAMILIES[t.family];
-      return (
-        '<div class="trait-row">' +
-          '<div class="trait-info">' +
-            '<div class="trait-title">' +
-              '<span class="fam-dot" style="background:' + fam.color + '"></span>' +
-              "<span>" + esc(t.name) + "</span>" +
-              '<span class="fam-tag" style="background:' + fam.bg + ";color:" + fam.color + '">' + fam.name + "</span>" +
-            "</div>" +
-            '<div class="trait-sub">Pwr ' + t.power + " · +$" + t.cashBonus + " · " + esc(t.blurb) + "</div>" +
-          "</div>" +
-          '<div class="trait-actions">' +
-            '<button class="mini-btn" data-move-up="' + i + '" ' + (i === 0 ? "disabled" : "") + ">↑</button>" +
-            '<button class="mini-btn" data-move-down="' + i + '" ' + (i === state.equipped.length - 1 ? "disabled" : "") + ">↓</button>" +
-            '<button class="mini-btn" data-sell-slot="' + i + '" ' + (state.equipped.length <= 1 ? "disabled" : "") + ">Sell</button>" +
-          "</div>" +
-        "</div>"
-      );
-    })
-    .join("");
+  hud.writeUpPill.textContent = `📋 ${state.writeUps}/2`;
+  hud.writeUpPill.className = "hud-pill writeups" + (state.writeUps >= 1 ? " danger" : "");
+  hud.cashPill.textContent = `$${state.cash}`;
 
-  const synHtml = syns.length
-    ? '<div class="synergy-row">' +
-      syns
-        .map(
-          (s) =>
-            '<span class="synergy-badge" style="background:' +
-            s.badgeColor +
-            '" title="' +
-            esc(s.description) +
-            '">★ ' +
-            esc(s.name) +
-            ": " +
-            esc(s.description) +
-            "</span>",
-        )
-        .join("") +
-      "</div>"
-    : '<div class="trait-sub" style="margin-top:6px">Stack families for Synergy Combos (e.g. Bulldozer + Manipulator = Corporate Sociopath)</div>';
+  const liveShift = state.phase === "auto_morning" || state.phase === "auto_afternoon";
+  const canInt = liveShift && state.interruptsLeft > 0;
+  hud.hideBtn.textContent = `🧊 Hide (${state.interruptsLeft})`;
+  hud.pinBtn.textContent = `👉 Pin It (${state.interruptsLeft})`;
+  hud.hideBtn.disabled = !canInt;
+  hud.pinBtn.disabled = !canInt;
 
-  return '<div class="slot-list">' + slots + "</div>" + synHtml;
-}
+  ([1, 2, 4] as const).forEach((spd) => {
+    hud.speedBtns[spd].classList.toggle("active", !state.paused && state.speed === spd);
+  });
+  hud.pauseBtn.classList.toggle("active", state.paused);
+  hud.pauseBtn.textContent = state.paused ? "▶" : "⏸";
+  hud.muteBtn.textContent = state.muted ? "🔇" : "🔊";
 
-function agendaPickerHtml(): string {
-  const venue = currentVenue(state);
-  const agendaBtns = (Object.keys(AGENDAS) as DailyAgenda[])
-    .map((key) => {
-      const a = AGENDAS[key];
-      const sel = state.agenda === key ? "selected" : "";
-      return (
-        '<button class="agenda-btn ' + sel + '" data-agenda="' + key + '">' +
-          '<span class="agenda-name" style="color:' + a.color + '">' + esc(a.name) + "</span>" +
-          '<span class="agenda-desc">' + esc(a.shortDesc) + "</span>" +
-        "</button>"
-      );
-    })
-    .join("");
-
-  const focusChips =
-    '<button class="focus-chip ' + (state.focusTargetId === null ? "selected" : "") + '" data-focus="">Auto Focus</button>' +
-    venue.coworkers
-      .map((c) => {
-        const act = state.actors[c.id];
-        const tier = act ? relTier(act.rel) : "Neutral";
-        const sel = state.focusTargetId === c.id ? "selected" : "";
-        return (
-          '<button class="focus-chip ' + sel + '" data-focus="' + c.id + '">' +
-            esc(c.name) + " (" + tier + ")" +
-          "</button>"
-        );
-      })
+  // Update Shift Log strip & drawer only when log count changes
+  if (state.shiftLog.length !== lastLogCount) {
+    lastLogCount = state.shiftLog.length;
+    const latest = state.shiftLog[state.shiftLog.length - 1];
+    if (latest) {
+      ticker.tag.textContent = latest.tag;
+      ticker.tag.className = `ticker-tag ${latest.tone}`;
+      ticker.text.textContent = `[${latest.time}] ${latest.text}`;
+    }
+    ticker.toggleBtn.textContent = `Log (${state.shiftLog.length}) ${logDrawerOpen ? "▼" : "▲"}`;
+    ticker.drawer.innerHTML = [...state.shiftLog]
+      .reverse()
+      .map(
+        (entry) => `
+        <div class="log-row">
+          <span class="log-time">${entry.time}</span>
+          <span class="ticker-tag ${entry.tone}">${entry.tag}</span>
+          <span>${entry.text}</span>
+        </div>
+      `,
+      )
       .join("");
-
-  return (
-    '<div class="agenda-grid">' + agendaBtns + "</div>" +
-    '<div style="margin-top:10px;font-size:0.74rem;color:#94a3b8;font-weight:700">Focus Target (gravitate toward during downtime):</div>' +
-    '<div class="focus-row">' + focusChips + "</div>"
-  );
+  }
 }
 
-function renderOverlay(): void {
-  if (state.phase === "morning_auto" || state.phase === "afternoon_auto") {
+function renderMorningModal(): void {
+  const venue = currentVenue(state);
+  const activeSyns = new Set(activeSynergies(state.equipped).map((s) => s.id));
+  const milestone = milestoneForDay(state);
+
+  const slotsHtml = [0, 1, 2, 3]
+    .map((idx) => {
+      const eq = state.equipped[idx];
+      if (!eq) {
+        return `<div class="trait-card empty">Slot ${idx + 1} · Empty</div>`;
+      }
+      const def = TRAIT_MAP[eq.id];
+      const fam = FAMILIES[def.family];
+      const refund = Math.round(def.cost * 0.5 * eq.level);
+      return `
+        <div class="trait-card" style="border-color: ${fam.color}66">
+          <div class="trait-top">
+            <span class="trait-name">${fam.icon} ${def.name}</span>
+            <span class="lv-badge">Lv ${eq.level}</span>
+          </div>
+          <span class="trigger-pill">${def.triggerLabel}</span>
+          <div class="trait-effect">${def.effectText}</div>
+          <button class="btn btn-secondary btn-sm" data-sell="${eq.id}">Sell (+$${refund})</button>
+        </div>
+      `;
+    })
+    .join("");
+
+  const shopHtml = state.shopTraits
+    .map((tid) => {
+      const def = TRAIT_MAP[tid];
+      if (!def) return "";
+      const fam = FAMILIES[def.family];
+      const owned = state.equipped.find((e) => e.id === tid);
+      const isUpgrade = Boolean(owned && owned.level < 3);
+      const fullAndNew = !owned && state.equipped.length >= 4;
+      const canBuy = state.cash >= def.cost && !fullAndNew;
+      const btnLabel = isUpgrade
+        ? `⬆ Upgrade Lv ${owned!.level + 1} ($${def.cost})`
+        : fullAndNew
+          ? "Slots Full (Sell 1)"
+          : `Buy ($${def.cost})`;
+
+      return `
+        <div class="trait-card ${isUpgrade ? "upgrade-glow" : ""}">
+          <div class="trait-top">
+            <span class="trait-name">${fam.icon} ${def.name}</span>
+            <span style="color:${fam.color};font-weight:800;font-size:0.72rem">${fam.shortName}</span>
+          </div>
+          <span class="trigger-pill">${def.triggerLabel}</span>
+          <div class="trait-effect">${def.effectText}</div>
+          <button class="btn ${isUpgrade ? "btn-primary" : "btn-secondary"} btn-sm" data-buy="${tid}" ${canBuy ? "" : "disabled"}>
+            ${btnLabel}
+          </button>
+        </div>
+      `;
+    })
+    .join("");
+
+  const itemsHtml = OFFICE_ITEMS.map((it) => {
+    const bought = state.itemsBoughtToday.includes(it.id);
+    const canBuy = !bought && state.cash >= it.cost;
+    return `
+      <div class="trait-card">
+        <div class="trait-top">
+          <span class="trait-name">${it.icon} ${it.name}</span>
+          <span style="color:#4ade80;font-weight:800">$${it.cost}</span>
+        </div>
+        <div class="trait-effect">${it.desc}</div>
+        <button class="btn btn-secondary btn-sm" data-item="${it.id}" ${canBuy ? "" : "disabled"}>
+          ${bought ? "✓ Used Today" : `Buy ($${it.cost})`}
+        </button>
+      </div>
+    `;
+  }).join("");
+
+  const synHtml = SYNERGIES.map(
+    (s) => `
+      <span class="syn-pill ${activeSyns.has(s.id) ? "active" : ""}" title="${s.bonusText}">
+        ${s.icon} ${s.name} (${s.requirement})
+      </span>
+    `,
+  ).join("");
+
+  overlayEl.innerHTML = `
+    <div class="modal">
+      <div class="modal-header">
+        <div>
+          <h2 class="modal-title">Day ${state.day} Morning Briefing · ${venue.name}</h2>
+          <p class="modal-sub">
+            Daily Quota: <strong style="color:#fde047">${state.dayQuota} Output</strong> ·
+            Write-Ups: <strong style="color:${state.writeUps ? "#f87171" : "#4ade80"}">${state.writeUps}/2</strong> ·
+            Cash: <strong style="color:#4ade80">$${state.cash}</strong>
+            ${milestone ? ` · <strong style="color:#c084fc">⚡ 3:20 PM SHOWDOWN: ${milestone.title}</strong>` : ""}
+          </p>
+        </div>
+        <button class="btn btn-secondary btn-sm" id="btn-reset-run">New Run</button>
+      </div>
+
+      <div class="forecast-box">
+        <div class="forecast-head">📡 TODAY'S FORECAST: ${state.forecast.headline}</div>
+        <div class="forecast-hint">${state.forecast.hint}</div>
+      </div>
+
+      <div class="section-label">
+        <span>Equipped Personality Build (${state.equipped.length}/4 Slots · Buy duplicates to Upgrade Lv 1→3)</span>
+      </div>
+      <div class="slots-grid">${slotsHtml}</div>
+      <div class="synergy-strip">${synHtml}</div>
+
+      <div class="section-label">
+        <span>Personality Trait Shop</span>
+        <button class="btn btn-secondary btn-sm" id="btn-reroll" ${state.cash >= state.rerollCost ? "" : "disabled"}>
+          🎲 Reroll ($${state.rerollCost})
+        </button>
+      </div>
+      <div class="shop-grid">${shopHtml}</div>
+
+      <div class="section-label"><span>1-Use Office Items (Today Only)</span></div>
+      <div class="shop-grid">${itemsHtml}</div>
+
+      <div class="modal-footer">
+        <span style="font-size:0.78rem;color:#94a3b8">
+          Tip: You get 2 Live Shift Interrupts (🧊 Hide / 👉 Pin It) during the 9–5 auto-shift!
+        </span>
+        <button class="btn btn-primary" id="btn-clock-in">Clock In (9:00 AM) →</button>
+      </div>
+    </div>
+  `;
+
+  overlayEl.querySelectorAll<HTMLButtonElement>("[data-buy]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      unlockAudio();
+      if (buyTrait(state, btn.dataset.buy!)) {
+        saveState(state);
+        renderMorningModal();
+        updateHud();
+      }
+    });
+  });
+
+  overlayEl.querySelectorAll<HTMLButtonElement>("[data-sell]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      unlockAudio();
+      if (sellTrait(state, btn.dataset.sell!)) {
+        saveState(state);
+        renderMorningModal();
+        updateHud();
+      }
+    });
+  });
+
+  overlayEl.querySelectorAll<HTMLButtonElement>("[data-item]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      unlockAudio();
+      if (buyOfficeItem(state, btn.dataset.item as OfficeItemDef["id"])) {
+        saveState(state);
+        renderMorningModal();
+        updateHud();
+      }
+    });
+  });
+
+  overlayEl.querySelector("#btn-reroll")?.addEventListener("click", () => {
+    unlockAudio();
+    if (rerollShop(state)) {
+      saveState(state);
+      renderMorningModal();
+      updateHud();
+    }
+  });
+
+  overlayEl.querySelector("#btn-clock-in")?.addEventListener("click", () => {
+    unlockAudio();
+    startMorningShift(state);
+    saveState(state);
+    syncOverlay();
+    updateHud();
+  });
+
+  overlayEl.querySelector("#btn-reset-run")?.addEventListener("click", () => {
+    unlockAudio();
+    clearSave();
+    state = createNewGame();
+    lastLogCount = -1;
+    saveState(state);
+    renderMorningModal();
+    updateHud();
+  });
+}
+
+function renderLunchModal(): void {
+  const lunch = state.currentLunch;
+  if (!lunch) return;
+
+  const choicesHtml = lunch.choices
+    .map(
+      (c) => `
+      <button class="lunch-choice" data-lunch="${c.id}">
+        <span class="lunch-label">${c.label}</span>
+        <span class="lunch-imm">Now: ${c.immediatePreview}</span>
+        <span class="lunch-payoff">⚡ ${c.payoffPreview}</span>
+      </button>
+    `,
+    )
+    .join("");
+
+  overlayEl.innerHTML = `
+    <div class="modal" style="width:min(680px,100%)">
+      <div class="modal-header">
+        <div>
+          <h2 class="modal-title">🥪 ${lunch.title}</h2>
+          <p class="modal-sub">
+            Mid-Day Check: <strong style="color:#fde047">${state.dayOutput} / ${state.dayQuota} Output</strong> ·
+            Heat: <strong style="color:${state.heat >= 60 ? "#f87171" : "#93c5fd"}">${Math.round(state.heat)}%</strong>
+          </p>
+        </div>
+      </div>
+      <p style="font-size:0.9rem;line-height:1.45;color:#e2e8f0;margin:0 0 14px">${lunch.prompt}</p>
+      ${choicesHtml}
+    </div>
+  `;
+
+  overlayEl.querySelectorAll<HTMLButtonElement>("[data-lunch]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      unlockAudio();
+      if (chooseLunchOption(state, btn.dataset.lunch!)) {
+        saveState(state);
+        syncOverlay();
+        updateHud();
+      }
+    });
+  });
+}
+
+function renderEodModal(): void {
+  const s = state.lastSummary;
+  if (!s) return;
+
+  const ritualsHtml = s.ritualsSurvived
+    .map(
+      (r) => `
+      <div class="ritual-item">
+        <span><strong style="color:#e2e8f0">${r.banner}</strong> <span style="color:#94a3b8">(${r.triggerBadge})</span></span>
+        <span style="white-space:nowrap;font-weight:800;color:${r.chainCount >= 2 ? "#facc15" : "#4ade80"}">
+          ${r.chainCount >= 2 ? `⚡ CHAIN x${r.chainCount} · ` : ""}+${r.outputGained} Out
+        </span>
+      </div>
+    `,
+    )
+    .join("");
+
+  const totalPay = s.basePay + s.overachieverBonus + s.milestoneBonus;
+
+  overlayEl.innerHTML = `
+    <div class="modal" style="width:min(740px,100%)">
+      <div class="modal-header">
+        <div>
+          <h2 class="modal-title">
+            ${s.quotaMet ? "✅" : "⚠️"} Day ${s.day} EOD Report · ${s.quotaMet ? "QUOTA MET!" : "QUOTA MISSED (+1 WRITE-UP)"}
+          </h2>
+          <p class="modal-sub">
+            ${s.promotedToCorporate ? "🎉 PROMOTED TO STAGE 2: APEX SYNERGY CORP!" : "5:00 PM Clock-Out Summary"}
+          </p>
+        </div>
+      </div>
+
+      ${
+        s.milestoneHeadline
+          ? `<div class="forecast-box"><div class="forecast-head">🏆 SHOWDOWN: ${s.milestoneHeadline}</div></div>`
+          : ""
+      }
+
+      <div class="eod-grid">
+        <div class="stat-box">
+          <div class="stat-k">Output vs Quota</div>
+          <div class="stat-v" style="color:${s.quotaMet ? "#4ade80" : "#f87171"}">${s.output} / ${s.quota}</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-k">Cash Earned</div>
+          <div class="stat-v" style="color:#4ade80">+$${totalPay}</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-k">Best Chain</div>
+          <div class="stat-v" style="color:#fde047">${s.maxChain >= 2 ? `CHAIN x${s.maxChain}!` : `${s.maxChain}x`}</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-k">Write-Ups</div>
+          <div class="stat-v" style="color:${state.writeUps ? "#f87171" : "#93c5fd"}">${state.writeUps} / 2</div>
+        </div>
+      </div>
+
+      ${
+        s.lunchPayoffSummary
+          ? `<p style="font-size:0.82rem;color:#fde047;margin:0 0 10px">🥪 Afternoon Payoff: ${s.lunchPayoffSummary}</p>`
+          : ""
+      }
+
+      <div class="section-label"><span>All Rituals Survived Today (${s.ritualsSurvived.length})</span></div>
+      <div class="ritual-list">${ritualsHtml}</div>
+
+      <div class="modal-footer">
+        <span style="font-size:0.78rem;color:#94a3b8">
+          Base Pay: $${s.basePay} · Overachiever: +$${s.overachieverBonus}${s.milestoneBonus ? ` · Showdown: +$${s.milestoneBonus}` : ""}
+        </span>
+        <button class="btn btn-primary" id="btn-next-day">
+          ${s.promotedToCorporate ? "Start Stage 2: Corporate Office →" : `Advance to Day ${state.day + 1} →`}
+        </button>
+      </div>
+    </div>
+  `;
+
+  overlayEl.querySelector("#btn-next-day")?.addEventListener("click", () => {
+    unlockAudio();
+    advanceToNextDay(state);
+    saveState(state);
+    syncOverlay();
+    updateHud();
+  });
+}
+
+function renderEndModal(victory: boolean): void {
+  overlayEl.innerHTML = `
+    <div class="modal" style="width:min(580px,100%);text-align:center">
+      <h2 class="modal-title" style="font-size:1.55rem;color:${victory ? "#4ade80" : "#f87171"}">
+        ${victory ? "👑 BOARDROOM COUP COMPLETE!" : "📦 YOU'RE FIRED! (PINK SLIP)"}
+      </h2>
+      <p style="font-size:0.92rem;color:#e2e8f0;line-height:1.5;margin:10px 0 16px">
+        ${
+          victory
+            ? "You survived Slick Rick's Liquor Store, hijacked every corporate ritual at Apex Synergy Corp, and took VP Vance's corner office!"
+            : state.firedReason ?? "Two Write-Ups and HR deactivated your badge before 5:01 PM."
+        }
+      </p>
+      <div class="forecast-box" style="text-align:left">
+        <div class="forecast-head">📋 HR Exit File — Worst Workplace Sin</div>
+        <div class="forecast-hint">"${state.worstSin}"</div>
+      </div>
+      <div class="eod-grid" style="grid-template-columns:repeat(3,1fr)">
+        <div class="stat-box"><div class="stat-k">Days Reached</div><div class="stat-v">Day ${state.day}</div></div>
+        <div class="stat-box"><div class="stat-k">Highest Chain</div><div class="stat-v" style="color:#fde047">x${state.maxChainEver}</div></div>
+        <div class="stat-box"><div class="stat-k">Total Earned</div><div class="stat-v" style="color:#4ade80">$${state.totalCashEarned}</div></div>
+      </div>
+      <button class="btn btn-primary" id="btn-new-run" style="margin-top:8px">Start Fresh Run →</button>
+    </div>
+  `;
+
+  overlayEl.querySelector("#btn-new-run")?.addEventListener("click", () => {
+    unlockAudio();
+    clearSave();
+    state = createNewGame();
+    lastLogCount = -1;
+    saveState(state);
+    syncOverlay();
+    updateHud();
+  });
+}
+
+function syncOverlay(): void {
+  if (state.phase === lastRenderedPhase) return;
+  lastRenderedPhase = state.phase;
+
+  if (state.phase === "morning") {
+    overlayEl.classList.remove("hidden");
+    renderMorningModal();
+  } else if (state.phase === "lunch") {
+    overlayEl.classList.remove("hidden");
+    renderLunchModal();
+  } else if (state.phase === "eod") {
+    overlayEl.classList.remove("hidden");
+    renderEodModal();
+  } else if (state.phase === "fired") {
+    overlayEl.classList.remove("hidden");
+    renderEndModal(false);
+  } else if (state.phase === "victory") {
+    overlayEl.classList.remove("hidden");
+    renderEndModal(true);
+  } else {
     overlayEl.classList.add("hidden");
     overlayEl.innerHTML = "";
-    lastRenderedOverlayKey = "";
-    return;
-  }
-
-  const key =
-    state.phase +
-    "|" + state.stage +
-    "|" + state.day +
-    "|" + state.cash +
-    "|" + state.agenda +
-    "|" + (state.focusTargetId ?? "") +
-    "|" + state.equipped.join(",") +
-    "|" + state.shopOffers.join(",") +
-    "|" + (state.lunchResolvedText ?? "") +
-    "|" + String(showLunchTweak);
-  if (key === lastRenderedOverlayKey) return;
-  lastRenderedOverlayKey = key;
-  overlayEl.classList.remove("hidden");
-
-  const venue = currentVenue(state);
-
-  if (state.phase === "title") {
-    overlayEl.innerHTML =
-      '<div class="card compact">' +
-        '<div class="eyebrow">Finley Game Studio · Workplace Ritual Auto-Sim</div>' +
-        "<h1>Culture Fit</h1>" +
-        '<p style="color:#cbd5e1;font-size:0.9rem;line-height:1.5;margin:10px 0 14px">' +
-          "Survive the absurd daily rituals of work. Prep your <strong>Morning Briefing</strong>, watch the 9-to-5 shift auto-play live on the 2D floor, pivot at <strong>Lunch Break</strong>, and collect your <strong>EOD Report</strong>." +
-        "</p>" +
-        '<div class="counter-legend">' +
-          '<span class="fam-tag" style="background:rgba(239,68,68,0.2);color:#ef4444">Bulldozer &gt; Try-Hard</span>' +
-          '<span class="fam-tag" style="background:rgba(245,158,11,0.2);color:#f59e0b">Try-Hard &gt; Ghost</span>' +
-          '<span class="fam-tag" style="background:rgba(20,184,166,0.2);color:#14b8a6">Ghost &gt; Manipulator</span>' +
-          '<span class="fam-tag" style="background:rgba(168,85,247,0.2);color:#a855f7">Manipulator &gt; Bulldozer</span>' +
-        "</div>" +
-        '<div class="cta-bar" style="justify-content:flex-start;margin-top:18px">' +
-          '<button class="primary-btn" data-start-stage="liquor_store">Start Stage 1: Slick Rick\'s Liquors</button>' +
-          '<button class="secondary-btn" data-start-stage="corporate_office">Jump to Stage 2: Corporate Office</button>' +
-          (existingSave
-            ? '<button class="secondary-btn" data-action="continue-save">Continue Saved Run (Day ' + existingSave.day + ")</button>"
-            : "") +
-        "</div>" +
-      "</div>";
-    return;
-  }
-
-  if (state.phase === "morning_briefing") {
-    const milestone = getTodayMilestone(state);
-    const nextM = getNextMilestone(state);
-    const shopHtml = state.shopOffers
-      .map((id) => {
-        const t = TRAIT_BY_ID[id];
-        if (!t) return "";
-        const fam = FAMILIES[t.family];
-        const afford = state.cash >= t.cost;
-        return (
-          '<div class="trait-row">' +
-            '<div class="trait-info">' +
-              '<div class="trait-title">' +
-                '<span class="fam-dot" style="background:' + fam.color + '"></span>' +
-                "<span>" + esc(t.name) + "</span>" +
-                '<span class="fam-tag" style="background:' + fam.bg + ";color:" + fam.color + '">' + fam.short + "</span>" +
-              "</div>" +
-              '<div class="trait-sub">Pwr ' + t.power + " · +$" + t.cashBonus + " · " + esc(t.blurb) + "</div>" +
-            "</div>" +
-            '<button class="mini-btn buy" data-buy="' + t.id + '" ' + (afford ? "" : "disabled") + ">$" + t.cost + "</button>" +
-          "</div>"
-        );
-      })
-      .join("");
-
-    overlayEl.innerHTML =
-      '<div class="card">' +
-        '<div class="card-header">' +
-          "<div>" +
-            '<div class="eyebrow">Morning Briefing · ' + esc(venue.name) + " · Day " + state.day + "</div>" +
-            "<h2>Prep Before 9:00 AM Clock-In</h2>" +
-          "</div>" +
-          '<div style="text-align:right;font-size:0.78rem;color:#94a3b8">' +
-            (milestone
-              ? '<strong style="color:#facc15">TODAY: ' + esc(milestone.title) + "</strong>"
-              : nextM
-                ? "Next Showdown: Day " + nextM.day + " (" + esc(nextM.title) + ")"
-                : "Endless Wall Street Climb") +
-            "<br>Boss Undermine Stacks: <strong style=\"color:#c084fc\">" + state.undermineStacks + "</strong>" +
-          "</div>" +
-        "</div>" +
-        '<div class="forecast-box"><strong>Shift Forecast:</strong> ' + esc(getShiftForecast(state)) + "</div>" +
-        '<div class="grid-2">' +
-          '<div class="section-box">' +
-            "<h3>Equipped Personality Traits (" + state.equipped.length + "/4)</h3>" +
-            traitLoadoutHtml() +
-            '<div style="display:flex;align-items:center;justify-content:space-between;margin:12px 0 6px">' +
-              '<h3 style="margin:0">Trait Shop</h3>' +
-              '<button class="mini-btn" data-action="reroll" ' + (state.cash < state.rerollCost ? "disabled" : "") + ">Reroll ($" + state.rerollCost + ")</button>" +
-            "</div>" +
-            '<div class="shop-list">' + (shopHtml || '<div class="trait-sub">Shop cleared! Reroll for fresh traits.</div>') + "</div>" +
-          "</div>" +
-          '<div class="section-box">' +
-            "<h3>Daily Agenda</h3>" +
-            agendaPickerHtml() +
-            '<div class="counter-legend" style="margin-top:12px">' +
-              '<span class="fam-tag" style="background:rgba(239,68,68,0.18);color:#ef4444">Bulldozer &gt; Try-Hard</span>' +
-              '<span class="fam-tag" style="background:rgba(245,158,11,0.18);color:#f59e0b">Try-Hard &gt; Ghost</span>' +
-              '<span class="fam-tag" style="background:rgba(20,184,166,0.18);color:#14b8a6">Ghost &gt; Manipulator</span>' +
-              '<span class="fam-tag" style="background:rgba(168,85,247,0.18);color:#a855f7">Manipulator &gt; Bulldozer</span>' +
-            "</div>" +
-          "</div>" +
-        "</div>" +
-        '<div class="cta-bar">' +
-          '<button class="primary-btn" data-action="clock-in">Clock In (9:00 AM) →</button>' +
-        "</div>" +
-      "</div>";
-    return;
-  }
-
-  if (state.phase === "lunch_break" && state.activeLunchEvent) {
-    const ev = state.activeLunchEvent;
-    const choicesHtml = state.lunchResolvedText
-      ? '<div class="forecast-box" style="border-left-color:#22c55e"><strong>Result:</strong> ' + esc(state.lunchResolvedText) + "</div>"
-      : '<div class="choice-list">' +
-        ev.choices
-          .map(
-            (ch) =>
-              '<button class="choice-btn" data-lunch-choice="' + ch.id + '">' +
-                '<div class="choice-title">' + esc(ch.label) + "</div>" +
-                '<div class="choice-preview">' + esc(ch.preview) + "</div>" +
-              "</button>",
-          )
-          .join("") +
-        "</div>";
-
-    overlayEl.innerHTML =
-      '<div class="card compact">' +
-        '<div class="eyebrow">12:00 PM · Lunch Break Sitcom Pivot</div>' +
-        "<h2>" + esc(ev.title) + "</h2>" +
-        '<p style="color:#cbd5e1;font-size:0.88rem;line-height:1.5;margin:8px 0">' + esc(ev.prompt) + "</p>" +
-        choicesHtml +
-        (showLunchTweak
-          ? '<div class="section-box" style="margin-top:10px"><h3>Afternoon Agenda &amp; Loadout</h3>' + agendaPickerHtml() + "</div>"
-          : "") +
-        '<div class="cta-bar">' +
-          '<button class="secondary-btn" data-action="toggle-lunch-tweak">' + (showLunchTweak ? "Hide Agenda Tweak" : "Tweak Afternoon Agenda") + "</button>" +
-          '<button class="primary-btn" data-action="back-from-lunch" ' + (state.lunchResolvedText ? "" : "disabled") + ">Back From Lunch (1:00 PM) →</button>" +
-        "</div>" +
-      "</div>";
-    return;
-  }
-
-  if (state.phase === "eod_report") {
-    const sum = state.daySummary;
-    const sd = sum.showdown;
-    const showdownHtml = sd
-      ? '<div class="showdown-box ' + (sd.won ? "" : "lost") + '">' +
-          '<div class="eyebrow">Milestone Showdown · ' + esc(sd.title) + "</div>" +
-          "<strong>" + esc(sd.headline) + "</strong>" +
-          '<div class="trait-sub" style="margin-top:4px">Your Score: ' + sd.playerScore + " vs " + esc(sd.bossName) + ": " + sd.bossScore + " · Payout: +$" + sd.rewardCash + "</div>" +
-          (sd.votes
-            ? '<div class="vote-grid">' +
-              sd.votes
-                .map(
-                  (v) =>
-                    '<span class="vote-pill ' + (v.vote === "KEEP" ? "keep" : "fire") + '">' +
-                    esc(v.name) + ": " + v.vote + (v.weight > 1 ? " (x" + v.weight + ")" : "") +
-                    "</span>",
-                )
-                .join("") +
-              "</div>"
-            : "") +
-        "</div>"
-      : "";
-
-    const flipsHtml = sum.relFlips.length
-      ? sum.relFlips
-          .map((f) => "<span><strong>" + esc(f.name) + "</strong>: " + f.from + " → " + f.to + "</span>")
-          .join(" · ")
-      : "No relationship tier flips today.";
-
-    overlayEl.innerHTML =
-      '<div class="card compact">' +
-        '<div class="eyebrow">5:00 PM · End-of-Day Report · Day ' + sum.day + "</div>" +
-        "<h2>Shift Complete!</h2>" +
-        showdownHtml +
-        '<div class="stats-grid">' +
-          '<div class="stat-box"><div class="stat-val" style="color:#4ade80">+$' + sum.cashEarned + '</div><div class="stat-lbl">Cash Earned</div></div>' +
-          '<div class="stat-box"><div class="stat-val" style="color:#fde047">+' + sum.credEarned + '</div><div class="stat-lbl">Credibility</div></div>' +
-          '<div class="stat-box"><div class="stat-val" style="color:#93c5fd">' + sum.clashesWon + "/" + sum.clashesTotal + '</div><div class="stat-lbl">Clashes Won</div></div>' +
-          '<div class="stat-box"><div class="stat-val" style="color:#fb923c">' + (sum.heatDelta >= 0 ? "+" : "") + sum.heatDelta + '%</div><div class="stat-lbl">Heat Shift</div></div>' +
-        "</div>" +
-        '<div class="section-box" style="font-size:0.8rem">' +
-          "<div><strong>Relationship Flips:</strong> " + flipsHtml + "</div>" +
-          '<div style="margin-top:6px;color:#cbd5e1"><strong>Rituals Survived:</strong> ' + esc(sum.ritualsSurvived.slice(0, 5).join(" · ")) + "</div>" +
-        "</div>" +
-        '<div class="cta-bar">' +
-          '<button class="primary-btn" data-action="next-day">Next Day →</button>' +
-        "</div>" +
-      "</div>";
-    return;
-  }
-
-  if (state.phase === "stage_transition") {
-    overlayEl.innerHTML =
-      '<div class="card compact">' +
-        '<div class="eyebrow">Stage 1 Cleared! · Promotion Unlocked</div>' +
-        "<h1>You Survived Slick Rick\'s!</h1>" +
-        '<p style="color:#cbd5e1;font-size:0.92rem;line-height:1.55;margin:10px 0">' +
-          "You exposed Rick\'s shady ice-machine boat scheme, pocketed your severance payout, and landed a glossy badge at <strong>Stage 2: Apex Synergy Corp</strong>! Bring your equipped traits and Cash with you into the 9-to-5 corporate circus." +
-        "</p>" +
-        '<div class="cta-bar">' +
-          '<button class="primary-btn" data-action="enter-stage-2">Enter Apex Synergy Corp (Stage 2) →</button>' +
-        "</div>" +
-      "</div>";
-    return;
-  }
-
-  if (state.phase === "victory") {
-    overlayEl.innerHTML =
-      '<div class="card compact">' +
-        '<div class="eyebrow">Stage 3 Unlocked · Wall Street Partner!</div>' +
-        "<h1>Boardroom Coup Complete!</h1>" +
-        '<p style="color:#cbd5e1;font-size:0.92rem;line-height:1.55;margin:10px 0">' +
-          "You flipped the floor, survived HR Tribal Council, and took VP Vance\'s chair. Wall Street just offered you Partner—keep climbing in Endless Mode or start a fresh run!" +
-        "</p>" +
-        '<div class="cta-bar">' +
-          '<button class="primary-btn" data-action="endless">Continue Endless Climb →</button>' +
-          '<button class="secondary-btn" data-start-stage="liquor_store">New Run (Stage 1)</button>' +
-        "</div>" +
-      "</div>";
-    return;
-  }
-
-  if (state.phase === "fired") {
-    overlayEl.innerHTML =
-      '<div class="card compact">' +
-        '<div class="eyebrow" style="color:#f87171">100% Heat · Cardboard Box Time</div>' +
-        "<h1>You\'ve Been Escorted Out!</h1>" +
-        '<p style="color:#cbd5e1;font-size:0.92rem;line-height:1.55;margin:10px 0">' +
-          "Security disabled your keycard before 5:00 PM. Pack your novelty mug and try a fresh personality build!" +
-        "</p>" +
-        '<div class="cta-bar">' +
-          '<button class="primary-btn" data-start-stage="liquor_store">Retry Stage 1: Liquor Store</button>' +
-          '<button class="secondary-btn" data-start-stage="corporate_office">Retry Stage 2: Corporate Office</button>' +
-        "</div>" +
-      "</div>";
   }
 }
 
-document.addEventListener("click", (e) => {
-  const target = (e.target as HTMLElement | null)?.closest("button");
-  if (!target) return;
-  unlockAudio();
-
-  const speedAttr = target.getAttribute("data-speed");
-  if (speedAttr) {
-    state.speed = Number(speedAttr) as 1 | 2 | 4;
-    renderHud();
-    return;
-  }
-
-  const startAttr = target.getAttribute("data-start-stage");
-  if (startAttr === "liquor_store" || startAttr === "corporate_office") {
-    clearSave();
-    state = createNewGame(startAttr, Date.now() >>> 0);
-    startStage(state, startAttr, false);
-    saveGame(state);
-    renderHud();
-    renderOverlay();
-    return;
-  }
-
-  const buyAttr = target.getAttribute("data-buy");
-  if (buyAttr) {
-    if (buyTrait(state, buyAttr)) {
-      saveGame(state);
-      renderHud();
-      renderOverlay();
+function flushAudio(): void {
+  while (state.audioQueue.length > 0) {
+    const sig = state.audioQueue.shift()!;
+    if (sig.kind === "chain") {
+      playChainChime(sig.chainCount ?? 1, state.muted);
+    } else {
+      playSound(sig.kind, state.muted);
     }
-    return;
   }
-
-  const upAttr = target.getAttribute("data-move-up");
-  if (upAttr !== null) {
-    reorderTrait(state, Number(upAttr), -1);
-    renderOverlay();
-    return;
-  }
-
-  const downAttr = target.getAttribute("data-move-down");
-  if (downAttr !== null) {
-    reorderTrait(state, Number(downAttr), 1);
-    renderOverlay();
-    return;
-  }
-
-  const sellAttr = target.getAttribute("data-sell-slot");
-  if (sellAttr !== null) {
-    removeTrait(state, Number(sellAttr));
-    renderHud();
-    renderOverlay();
-    return;
-  }
-
-  const agendaAttr = target.getAttribute("data-agenda");
-  if (agendaAttr) {
-    state.agenda = agendaAttr as DailyAgenda;
-    renderOverlay();
-    return;
-  }
-
-  const focusAttr = target.getAttribute("data-focus");
-  if (focusAttr !== null) {
-    state.focusTargetId = focusAttr === "" ? null : focusAttr;
-    renderOverlay();
-    return;
-  }
-
-  const lunchAttr = target.getAttribute("data-lunch-choice");
-  if (lunchAttr) {
-    if (pickLunchChoice(state, lunchAttr)) {
-      saveGame(state);
-      renderHud();
-      renderOverlay();
-    }
-    return;
-  }
-
-  const action = target.getAttribute("data-action");
-  if (action === "pause") {
-    state.paused = !state.paused;
-    renderHud();
-  } else if (action === "mute") {
-    state.muted = !state.muted;
-    renderHud();
-  } else if (action === "continue-save" && existingSave) {
-    state = existingSave;
-    renderHud();
-    renderOverlay();
-  } else if (action === "reroll") {
-    if (rerollShop(state)) {
-      renderHud();
-      renderOverlay();
-    }
-  } else if (action === "clock-in") {
-    showLunchTweak = false;
-    clockInMorning(state);
-    saveGame(state);
-    renderHud();
-    renderOverlay();
-  } else if (action === "toggle-lunch-tweak") {
-    showLunchTweak = !showLunchTweak;
-    renderOverlay();
-  } else if (action === "back-from-lunch") {
-    showLunchTweak = false;
-    returnFromLunch(state);
-    saveGame(state);
-    renderHud();
-    renderOverlay();
-  } else if (action === "next-day") {
-    advanceAfterEod(state);
-    saveGame(state);
-    renderHud();
-    renderOverlay();
-  } else if (action === "enter-stage-2") {
-    startStage(state, "corporate_office", true);
-    saveGame(state);
-    renderHud();
-    renderOverlay();
-  } else if (action === "endless") {
-    continueEndlessWallStreet(state);
-    saveGame(state);
-    renderHud();
-    renderOverlay();
-  }
-});
-
-window.addEventListener("keydown", (e) => {
-  if (e.key === " ") {
-    if (state.phase === "morning_auto" || state.phase === "afternoon_auto") {
-      e.preventDefault();
-      state.paused = !state.paused;
-      renderHud();
-    }
-  } else if (e.key === "1") {
-    state.speed = 1;
-    renderHud();
-  } else if (e.key === "2") {
-    state.speed = 2;
-    renderHud();
-  } else if (e.key === "3" || e.key === "4") {
-    state.speed = 4;
-    renderHud();
-  } else if (e.key.toLowerCase() === "m") {
-    state.muted = !state.muted;
-    renderHud();
-  }
-});
+}
 
 let lastTime = performance.now();
-let hudAcc = 0;
-
-function frame(now: number): void {
+function loop(now: number): void {
   const dt = Math.min(0.05, (now - lastTime) / 1000);
   lastTime = now;
 
-  const prevPhase = state.phase;
-  stepShift(state, dt);
-
-  while (state.soundQueue.length > 0) {
-    const s = state.soundQueue.shift()!;
-    playSound(s, state.muted);
-  }
-
+  stepSimulation(state, dt);
+  flushAudio();
+  syncOverlay();
+  updateHud();
   renderVenueCanvas(canvasEl, state, now / 1000);
 
-  hudAcc += dt;
-  if (hudAcc >= 0.12 || prevPhase !== state.phase) {
-    hudAcc = 0;
-    renderHud();
-    renderTicker();
-    if (prevPhase !== state.phase) {
-      saveGame(state);
-      renderOverlay();
-    }
-  }
-
-  requestAnimationFrame(frame);
+  requestAnimationFrame(loop);
 }
 
-renderHud();
-renderTicker();
-renderOverlay();
-requestAnimationFrame(frame);
+// Initial paint
+syncOverlay();
+updateHud();
+requestAnimationFrame(loop);

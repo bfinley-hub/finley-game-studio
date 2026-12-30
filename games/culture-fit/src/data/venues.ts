@@ -1,4 +1,4 @@
-import type { PersonalityFamily } from "./traits";
+import type { PersonalityFamily, TriggerEventType } from "./traits";
 
 export type StageId = "liquor_store" | "corporate_office";
 
@@ -28,7 +28,6 @@ export interface CoworkerDef {
   family: PersonalityFamily;
   isBoss?: boolean;
   isHr?: boolean;
-  basePower: number;
   startRel: number; // -100 to +100
   shirtColor: string;
   hairColor: string;
@@ -39,29 +38,61 @@ export interface CoworkerDef {
   signatureQuips: string[];
 }
 
-export interface RitualBeat {
-  startMin: number; // minutes since midnight (e.g., 540 = 9:00 AM, 720 = 12:00 PM, 1020 = 5:00 PM)
-  endMin: number;
+export interface RitualTemplate {
+  id: string;
   banner: string;
   subtitle: string;
-  playerRoom: string;
-  assignments: Record<string, string>; // coworkerId -> roomId
+  trigger: TriggerEventType;
+  triggerBadge: string;
+  gatherRoom: string; // Everyone participating physically walks here before firing!
+  participants: string[]; // coworker IDs who gather with player
   ambientLines: { speakerId: string; text: string }[];
-  clashCandidates: string[]; // coworkerIds player can clash with here
+  baseOutput: number;
+  baseHeat: number;
   carryLaptop?: boolean;
+}
+
+export interface ScheduledRitual extends RitualTemplate {
+  startMin: number;
+  endMin: number;
+  isLunchPayoff?: boolean;
+  isBossShowdown?: boolean;
+  payoffCashDelta?: number;
+  payoffRelChanges?: Record<string, number>;
+}
+
+export interface DailyForecast {
+  id: string;
+  headline: string;
+  hint: string;
+  boostedTrigger: TriggerEventType;
+}
+
+export interface LunchPayoffDef {
+  banner: string;
+  subtitle: string;
+  roomId: string;
+  participants: string[];
+  trigger: TriggerEventType;
+  outputDelta: number;
+  cashDelta: number;
+  heatDelta: number;
+  relChanges: Record<string, number>;
+  lines: { speakerId: string; text: string }[];
+  summary: string;
 }
 
 export interface LunchChoice {
   id: string;
   label: string;
   familyHint?: PersonalityFamily;
-  preview: string;
+  immediatePreview: string;
+  payoffPreview: string;
   cashDelta: number;
-  credDelta: number;
+  outputDelta: number;
   heatDelta: number;
-  undermineDelta: number;
   relChanges: Record<string, number>;
-  outcomeText: string;
+  payoff: LunchPayoffDef;
 }
 
 export interface LunchEvent {
@@ -78,8 +109,10 @@ export interface MilestoneDef {
   bossId: string | "dynamic_vendetta";
   isTribalCouncil?: boolean;
   description: string;
+  openingLine: string;
   winHeadline: string;
   loseHeadline: string;
+  bonusOutputTarget: number;
   rewardCash: number;
 }
 
@@ -90,6 +123,7 @@ export interface VenueDef {
   startDay: number;
   endDay: number;
   heatLabel: string;
+  hideRoomId: string;
   worldWidth: number;
   worldHeight: number;
   rooms: RoomDef[];
@@ -97,14 +131,32 @@ export interface VenueDef {
   solids: Rect[];
   coworkers: CoworkerDef[];
   playerStart: { x: number; y: number };
-  rituals: RitualBeat[];
-  forecasts: string[];
+  ritualPool: RitualTemplate[];
+  forecasts: DailyForecast[];
   lunchEvents: LunchEvent[];
   milestones: MilestoneDef[];
 }
 
 export const WORLD_W = 1200;
 export const WORLD_H = 760;
+
+export function dailyQuota(day: number): number {
+  const table: Record<number, number> = {
+    1: 90,
+    2: 120,
+    3: 150,
+    4: 170,
+    5: 195,
+    6: 220,
+    7: 245,
+    8: 270,
+    9: 295,
+    10: 325,
+    11: 355,
+    12: 390,
+  };
+  return table[day] ?? 150 + day * 22;
+}
 
 export const LIQUOR_STORE: VenueDef = {
   id: "liquor_store",
@@ -113,6 +165,7 @@ export const LIQUOR_STORE: VenueDef = {
   startDay: 1,
   endDay: 3,
   heatLabel: "Rick's Suspicion",
+  hideRoomId: "cooler",
   worldWidth: WORLD_W,
   worldHeight: WORLD_H,
   playerStart: { x: 240, y: 520 },
@@ -127,10 +180,11 @@ export const LIQUOR_STORE: VenueDef = {
       w: 380,
       h: 330,
       anchors: [
-        { x: 180, y: 500 },
-        { x: 290, y: 520 },
-        { x: 210, y: 615 },
-        { x: 330, y: 625 },
+        { x: 175, y: 495 },
+        { x: 295, y: 505 },
+        { x: 215, y: 635 },
+        { x: 335, y: 635 },
+        { x: 345, y: 455 },
       ],
     },
     {
@@ -143,11 +197,11 @@ export const LIQUOR_STORE: VenueDef = {
       w: 440,
       h: 330,
       anchors: [
-        { x: 495, y: 470 },
-        { x: 640, y: 560 },
-        { x: 775, y: 470 },
-        { x: 560, y: 650 },
-        { x: 740, y: 650 },
+        { x: 485, y: 465 },
+        { x: 645, y: 535 },
+        { x: 805, y: 470 },
+        { x: 545, y: 650 },
+        { x: 745, y: 650 },
       ],
     },
     {
@@ -160,10 +214,11 @@ export const LIQUOR_STORE: VenueDef = {
       w: 380,
       h: 350,
       anchors: [
-        { x: 150, y: 170 },
-        { x: 290, y: 170 },
-        { x: 180, y: 290 },
-        { x: 310, y: 290 },
+        { x: 145, y: 185 },
+        { x: 295, y: 185 },
+        { x: 170, y: 300 },
+        { x: 315, y: 300 },
+        { x: 230, y: 245 },
       ],
     },
     {
@@ -176,10 +231,11 @@ export const LIQUOR_STORE: VenueDef = {
       w: 440,
       h: 350,
       anchors: [
-        { x: 510, y: 170 },
-        { x: 650, y: 210 },
-        { x: 760, y: 170 },
-        { x: 610, y: 310 },
+        { x: 505, y: 185 },
+        { x: 645, y: 210 },
+        { x: 775, y: 185 },
+        { x: 590, y: 315 },
+        { x: 730, y: 315 },
       ],
     },
     {
@@ -192,11 +248,11 @@ export const LIQUOR_STORE: VenueDef = {
       w: 300,
       h: 680,
       anchors: [
-        { x: 965, y: 220 },
-        { x: 1050, y: 290 },
-        { x: 970, y: 380 },
-        { x: 1045, y: 490 },
-        { x: 965, y: 560 },
+        { x: 965, y: 235 },
+        { x: 1060, y: 280 },
+        { x: 965, y: 375 },
+        { x: 1055, y: 465 },
+        { x: 965, y: 555 },
       ],
     },
   ],
@@ -209,18 +265,13 @@ export const LIQUOR_STORE: VenueDef = {
     { x: 848, y: 500, w: 24, h: 90, rooms: ["aisles", "back_office"] },
   ],
   solids: [
-    // Register counter
     { x: 70, y: 560, w: 190, h: 42 },
-    // Spirits aisle shelves
     { x: 525, y: 470, w: 80, h: 120 },
     { x: 695, y: 470, w: 80, h: 120 },
-    // Cooler keg pallets
     { x: 65, y: 75, w: 120, h: 55 },
     { x: 255, y: 75, w: 120, h: 55 },
-    // Stockroom ice machine & pallet
     { x: 455, y: 75, w: 110, h: 65 },
     { x: 720, y: 75, w: 100, h: 65 },
-    // Rick's desk
     { x: 990, y: 130, w: 130, h: 60 },
   ],
   coworkers: [
@@ -228,9 +279,8 @@ export const LIQUOR_STORE: VenueDef = {
       id: "rick",
       name: "Rick",
       role: "Bad Owner",
-      family: "bulldozer",
+      family: "sociopath",
       isBoss: true,
-      basePower: 18,
       startRel: -18,
       shirtColor: "#b91c1c",
       hairColor: "#52525b",
@@ -239,7 +289,7 @@ export const LIQUOR_STORE: VenueDef = {
       homeRoom: "back_office",
       homePos: { x: 1030, y: 240 },
       signatureQuips: [
-        "We're a family here. No overtime.",
+        "We're a family here. Also, no overtime.",
         "Who touched the thermostat?!",
         "The ice machine is 'recalibrating'!",
       ],
@@ -249,7 +299,6 @@ export const LIQUOR_STORE: VenueDef = {
       name: "Darnell",
       role: "Chill Cashier",
       family: "ghost",
-      basePower: 11,
       startRel: 22,
       shirtColor: "#0f766e",
       hairColor: "#1f2937",
@@ -267,15 +316,14 @@ export const LIQUOR_STORE: VenueDef = {
       id: "tammy",
       name: "Tammy",
       role: "Shift Lead",
-      family: "tryhard",
-      basePower: 14,
+      family: "narc",
       startRel: -5,
       shirtColor: "#d97706",
       hairColor: "#92400e",
       skinColor: "#ffdbac",
       accentColor: "#fde68a",
       homeRoom: "aisles",
-      homePos: { x: 640, y: 540 },
+      homePos: { x: 645, y: 535 },
       signatureQuips: [
         "Those peach schnapps labels aren't faced!",
         "I counted the lotto drawer twice!",
@@ -286,9 +334,8 @@ export const LIQUOR_STORE: VenueDef = {
       id: "vinnie",
       name: "Vinnie",
       role: "Stockroom Hustler",
-      family: "manipulator",
-      basePower: 13,
-      startRel: 6,
+      family: "chaos",
+      startRel: 8,
       shirtColor: "#7e22ce",
       hairColor: "#18181b",
       skinColor: "#e0ac69",
@@ -302,276 +349,359 @@ export const LIQUOR_STORE: VenueDef = {
       ],
     },
   ],
-  rituals: [
+  forecasts: [
     {
-      startMin: 540,
-      endMin: 600,
-      banner: "MANDATORY 3-PERSON PRE-SHIFT HUDDLE",
-      subtitle: "Rick gives a 'we're a family' speech while refusing overtime",
-      playerRoom: "register",
-      assignments: {
-        rick: "register",
-        darnell: "register",
-        tammy: "register",
-        vinnie: "register",
-      },
-      ambientLines: [
-        { speakerId: "rick", text: "We're a family here! Also, no overtime." },
-        { speakerId: "darnell", text: "Families don't dock 15 mins for being 2 mins late..." },
-      ],
-      clashCandidates: ["rick", "tammy"],
+      id: "rick_cam_watch",
+      headline: "Rick is glued to CAM 1–4 today → 2x Boss Checks!",
+      hint: "Ghost hideouts & Heat deflection crush Boss Check days.",
+      boostedTrigger: "RITUAL_BOSS_CHECK",
     },
     {
-      startMin: 600,
-      endMin: 650,
-      banner: "FAKE-DUSTING PEACH SCHNAPPS",
-      subtitle: "Wiping the exact same dusty bottle from 2019 to look busy",
-      playerRoom: "aisles",
-      assignments: {
-        rick: "back_office",
-        darnell: "register",
-        tammy: "aisles",
-        vinnie: "stockroom",
-      },
-      ambientLines: [
-        { speakerId: "tammy", text: "Labels forward! The schnapps must gleam!" },
-        { speakerId: "vinnie", text: "Nobody's bought peach schnapps since Bush." },
-      ],
-      clashCandidates: ["tammy"],
+      id: "tammy_clipboard",
+      headline: "Tammy brought a fresh clipboard → 2x Audits & Work Dumps!",
+      hint: "Weaponized Incompetence, Reply-All, or Bus Thrower shine here.",
+      boostedTrigger: "RITUAL_AUDIT",
     },
     {
-      startMin: 650,
-      endMin: 685,
-      banner: 'ICE MACHINE "RECALIBRATING"',
-      subtitle: "Pretending a broken freezer making jet noises is totally fine",
-      playerRoom: "stockroom",
-      assignments: {
-        rick: "stockroom",
-        darnell: "cooler",
-        tammy: "aisles",
-        vinnie: "stockroom",
-      },
-      ambientLines: [
-        { speakerId: "rick", text: "It's not broken, it's RECALIBRATING." },
-        { speakerId: "vinnie", text: "I've got receipts on Rick's 'repair' budget." },
-      ],
-      clashCandidates: ["vinnie", "rick"],
+      id: "regional_praise",
+      headline: "Rick is handing out 'Employee of the Hour' → 2x Coworker Praised!",
+      hint: "Credit Thief → Gaslighter → Fake Empathy can chain x3!",
+      boostedTrigger: "RITUAL_COWORKER_PRAISED",
     },
     {
-      startMin: 685,
-      endMin: 720,
-      banner: "BEER COOLER PHONE-SCROLL",
-      subtitle: "Hiding behind the light beer kegs for 14 blessed minutes",
-      playerRoom: "cooler",
-      assignments: {
-        rick: "back_office",
-        darnell: "cooler",
-        tammy: "register",
-        vinnie: "stockroom",
-      },
-      ambientLines: [
-        { speakerId: "darnell", text: "Best reception in the store is by the kegs." },
-        { speakerId: "rick", text: "Why is nobody on camera #2?!" },
-      ],
-      clashCandidates: ["darnell"],
-    },
-    // Afternoon (1:00 PM - 5:00 PM)
-    {
-      startMin: 780,
-      endMin: 855,
-      banner: "SECURITY CAM SURVEILLANCE",
-      subtitle: "Rick squinting at 240p monitors from his cramped back office",
-      playerRoom: "aisles",
-      assignments: {
-        rick: "back_office",
-        darnell: "register",
-        tammy: "aisles",
-        vinnie: "aisles",
-      },
-      ambientLines: [
-        { speakerId: "rick", text: "I saw that lean! Time to lean, time to clean!" },
-        { speakerId: "vinnie", text: "Smile for camera 3, he thinks it has audio." },
-      ],
-      clashCandidates: ["vinnie", "tammy"],
-    },
-    {
-      startMin: 855,
-      endMin: 930,
-      banner: "LOTTERY TICKET AUDIT",
-      subtitle: "Tammy counting every scratch-off roll twice with a highlighter",
-      playerRoom: "register",
-      assignments: {
-        rick: "back_office",
-        darnell: "register",
-        tammy: "register",
-        vinnie: "cooler",
-      },
-      ambientLines: [
-        { speakerId: "tammy", text: "We are $0.50 short on Lucky 7s! WHO DID IT?" },
-        { speakerId: "darnell", text: "Literally Rick grabbed a scratcher at noon." },
-      ],
-      clashCandidates: ["tammy", "darnell"],
-    },
-    {
-      startMin: 930,
-      endMin: 985,
-      banner: "STOCKROOM GOSSIP CIRCUIT",
-      subtitle: "Whispering behind cardboard boxes while Rick naps",
-      playerRoom: "stockroom",
-      assignments: {
-        rick: "back_office",
-        darnell: "cooler",
-        tammy: "aisles",
-        vinnie: "stockroom",
-      },
-      ambientLines: [
-        { speakerId: "vinnie", text: "Word is Apex Synergy Corp is hiring next week." },
-        { speakerId: "darnell", text: "Anywhere with a working AC sounds like heaven." },
-      ],
-      clashCandidates: ["vinnie", "darnell"],
-    },
-    {
-      startMin: 985,
-      endMin: 1020,
-      banner: "CLOSING DRAWER COUNT",
-      subtitle: "Rick eyeing the register and looking for someone to blame",
-      playerRoom: "back_office",
-      assignments: {
-        rick: "back_office",
-        darnell: "register",
-        tammy: "back_office",
-        vinnie: "stockroom",
-      },
-      ambientLines: [
-        { speakerId: "rick", text: "Step into my office. Let's talk 'attitude'." },
-        { speakerId: "tammy", text: "I brought my laminated incident binder!" },
-      ],
-      clashCandidates: ["rick"],
+      id: "cooler_hangout",
+      headline: "AC broke again → Everyone hides in the Beer Cooler (2x Breakroom)!",
+      hint: "Paid to Poop, Water Cooler Rumor & Policy Narc go wild today.",
+      boostedTrigger: "RITUAL_BREAKROOM",
     },
   ],
-  forecasts: [
-    "Rick is hungover and micromanaging the register while bragging about his boat.",
-    "Tammy brought a label-maker from home and is patrolling the Peach Schnapps aisle.",
-    "SHOWDOWN DAY: Rick's missing $400 from the lotto drawer and needs a scapegoat by 5 PM.",
+  ritualPool: [
+    {
+      id: "ls_huddle",
+      banner: "MANDATORY 3-PERSON PRE-SHIFT HUDDLE",
+      subtitle: "Rick gives a 'we're a family' speech while refusing overtime",
+      trigger: "RITUAL_HUDDLE",
+      triggerBadge: "HUDDLE",
+      gatherRoom: "register",
+      participants: ["rick", "darnell", "tammy", "vinnie"],
+      ambientLines: [
+        { speakerId: "rick", text: "We're a family! Also, no overtime." },
+        { speakerId: "darnell", text: "Families don't dock 15 mins for 2 mins late..." },
+      ],
+      baseOutput: 10,
+      baseHeat: 8,
+    },
+    {
+      id: "ls_schnapps",
+      banner: "FAKE-DUSTING 2019 PEACH SCHNAPPS",
+      subtitle: "Tammy dumps 4 crates of sticky bottles on you to face labels forward",
+      trigger: "RITUAL_WORK_DUMP",
+      triggerBadge: "WORK DUMP",
+      gatherRoom: "aisles",
+      participants: ["tammy", "vinnie"],
+      ambientLines: [
+        { speakerId: "tammy", text: "Labels forward! The 2019 schnapps must gleam!" },
+        { speakerId: "vinnie", text: "Nobody's bought peach schnapps since flip phones." },
+      ],
+      baseOutput: 12,
+      baseHeat: 6,
+    },
+    {
+      id: "ls_cooler_wifi",
+      banner: "BEER COOLER PHONE-SCROLL",
+      subtitle: "38°F · Best Wi-Fi in the strip mall behind the light beer kegs",
+      trigger: "RITUAL_BREAKROOM",
+      triggerBadge: "BREAKROOM",
+      gatherRoom: "cooler",
+      participants: ["darnell", "vinnie"],
+      ambientLines: [
+        { speakerId: "darnell", text: "Five bars right behind the light beer kegs." },
+        { speakerId: "vinnie", text: "If Rick asks, we're rotating the IPA stock." },
+      ],
+      baseOutput: 10,
+      baseHeat: 5,
+    },
+    {
+      id: "ls_cam_check",
+      banner: "SECURITY CAM #2 SURVEILLANCE",
+      subtitle: "Rick storms out squinting at 240p footage with no audio",
+      trigger: "RITUAL_BOSS_CHECK",
+      triggerBadge: "BOSS CHECK",
+      gatherRoom: "aisles",
+      participants: ["rick", "tammy"],
+      ambientLines: [
+        { speakerId: "rick", text: "Why was nobody smiling on Cam #2?!" },
+        { speakerId: "tammy", text: "I was smiling! Look at my timestamp log!" },
+      ],
+      baseOutput: 8,
+      baseHeat: 16,
+    },
+    {
+      id: "ls_ice_machine",
+      banner: 'ICE MACHINE "RECALIBRATING"',
+      subtitle: "Rick insists the screaming freezer is totally normal while checking labor",
+      trigger: "RITUAL_BOSS_CHECK",
+      triggerBadge: "BOSS CHECK",
+      gatherRoom: "stockroom",
+      participants: ["rick", "vinnie"],
+      ambientLines: [
+        { speakerId: "rick", text: "It's not broken, it's RECALIBRATING!" },
+        { speakerId: "vinnie", text: "Sounds like a 747 taking off in here, Rick." },
+      ],
+      baseOutput: 9,
+      baseHeat: 15,
+    },
+    {
+      id: "ls_lotto_audit",
+      banner: "SCRATCH-OFF LOTTO DRAWER AUDIT",
+      subtitle: "Tammy recounts $14 in quarters three times with a ruler",
+      trigger: "RITUAL_AUDIT",
+      triggerBadge: "AUDIT",
+      gatherRoom: "register",
+      participants: ["tammy", "rick", "darnell"],
+      ambientLines: [
+        { speakerId: "tammy", text: "We're off by 75 cents! Nobody leaves!" },
+        { speakerId: "darnell", text: "That's the quarter you dropped under the mat." },
+      ],
+      baseOutput: 11,
+      baseHeat: 14,
+    },
+    {
+      id: "ls_tammy_praised",
+      banner: "EMPLOYEE OF THE HOUR PIN",
+      subtitle: "Rick hands Tammy a laminated star for alphabetizing mini-bottles",
+      trigger: "RITUAL_COWORKER_PRAISED",
+      triggerBadge: "PRAISED",
+      gatherRoom: "register",
+      participants: ["rick", "tammy"],
+      ambientLines: [
+        { speakerId: "rick", text: "Tammy alphabetized the Fireball! Give it up!" },
+        { speakerId: "tammy", text: "I'd like to thank my label-maker!" },
+      ],
+      baseOutput: 8,
+      baseHeat: 6,
+    },
+    {
+      id: "ls_darnell_slacking",
+      banner: "DARNELL'S 22-MINUTE 'MOP BREAK'",
+      subtitle: "Darnell leans on a dry mop in the stockroom watching golf highlights",
+      trigger: "RITUAL_COWORKER_SLACKING",
+      triggerBadge: "SLACKING",
+      gatherRoom: "stockroom",
+      participants: ["darnell", "vinnie"],
+      ambientLines: [
+        { speakerId: "darnell", text: "Look busy—lean forward 15 degrees on the mop." },
+        { speakerId: "vinnie", text: "Tammy's footsteps are getting louder..." },
+      ],
+      baseOutput: 9,
+      baseHeat: 7,
+    },
+    {
+      id: "ls_pallet_dump",
+      banner: "UNANNOUNCED KEGS DELIVERY",
+      subtitle: "Rick vanishes into his office and dumps 18 heavy cases on the floor",
+      trigger: "RITUAL_WORK_DUMP",
+      triggerBadge: "WORK DUMP",
+      gatherRoom: "stockroom",
+      participants: ["vinnie", "darnell"],
+      ambientLines: [
+        { speakerId: "vinnie", text: "Rick said 'teamwork makes the dream work' and locked his door." },
+        { speakerId: "darnell", text: "My back just filed a grievance." },
+      ],
+      baseOutput: 12,
+      baseHeat: 8,
+    },
+    {
+      id: "ls_cooler_rumor",
+      banner: "COOLER GOSSIP SUMMIT",
+      subtitle: "Vinnie leaks Rick's 'boat repair' receipts behind the seltzer pallets",
+      trigger: "RITUAL_BREAKROOM",
+      triggerBadge: "BREAKROOM",
+      gatherRoom: "cooler",
+      participants: ["vinnie", "darnell", "tammy"],
+      ambientLines: [
+        { speakerId: "vinnie", text: "Rick expensed a jet ski under 'cooler coolant'." },
+        { speakerId: "tammy", text: "Wait... that's why we didn't get holiday bonuses?!" },
+      ],
+      baseOutput: 10,
+      baseHeat: 6,
+    },
   ],
   lunchEvents: [
     {
-      id: "rick_son_shift",
-      title: "Rick's 'Family Favor'",
+      id: "ls_lunch_cooler",
+      title: "12:00 PM · Beer Cooler Break",
       prompt:
-        "At the counter, Rick asks you to cover his son's Friday night shift unpaid 'because we're a tight-knit family here.'",
+        "Tammy catches Darnell eating nachos on a keg inside the cooler and asks if YOU saw him slacking.",
       choices: [
         {
-          id: "fake_wifi",
-          label: "Ghost: 'Got a doctor thing I can't explain'",
+          id: "cover_darnell",
+          label: "Ghost: Cover for Darnell ('He was checking the thermostat!')",
           familyHint: "ghost",
-          preview: "Cool Suspicion -10 · Darnell +14 Ally",
-          cashDelta: 15,
-          credDelta: 6,
-          heatDelta: -10,
-          undermineDelta: 0,
-          relChanges: { darnell: 14, rick: -2 },
-          outcomeText: "Darnell nods in quiet respect. Rick forgets by 1:05 PM.",
-        },
-        {
-          id: "expose_boat",
-          label: "Manipulator: Ask if his son is on the 'ice machine' boat",
-          familyHint: "manipulator",
-          preview: "+3 Boss Undermine · Vinnie +16 Ally · +6 Suspicion",
-          cashDelta: 25,
-          credDelta: 12,
+          immediatePreview: "+15 Darnell · +10 Out · +6 Heat",
+          payoffPreview: "2:15 PM Payoff: Darnell slips you VIP cooler intel (+26 Out, -$0 Heat)",
+          cashDelta: 0,
+          outputDelta: 10,
           heatDelta: 6,
-          undermineDelta: 3,
-          relChanges: { vinnie: 16, rick: -10 },
-          outcomeText: "Rick sweats bullets. Vinnie nearly chokes on his sub sandwich.",
+          relChanges: { darnell: 15, tammy: -10 },
+          payoff: {
+            banner: "DARNELL'S COOLER FAVOR PAYS OFF!",
+            subtitle: "Darnell distracts Rick at the register while you rack up easy Output",
+            roomId: "cooler",
+            participants: ["darnell", "vinnie"],
+            trigger: "RITUAL_BREAKROOM",
+            outputDelta: 26,
+            cashDelta: 15,
+            heatDelta: -8,
+            relChanges: { darnell: 8 },
+            lines: [
+              { speakerId: "darnell", text: "I jammed Cam #2 with a Coors poster. You're golden." },
+              { speakerId: "vinnie", text: "Cleanest cover-up I've seen all week." },
+            ],
+            summary: "Darnell jammed Cam #2 for you (+26 Out, +$15, -8 Heat)!",
+          },
         },
         {
-          id: "cash_demand",
-          label: "Bulldozer: Demand $50 cash up front",
-          familyHint: "bulldozer",
-          preview: "+$50 Cash · +10 Suspicion · Tammy -8",
-          cashDelta: 50,
-          credDelta: 8,
-          heatDelta: 10,
-          undermineDelta: 1,
-          relChanges: { tammy: -8, rick: -6 },
-          outcomeText: "Rick reluctantly peels $50 off a suspiciously thick wad of ones.",
-        },
-      ],
-    },
-    {
-      id: "cooler_nap",
-      title: "The Walk-In Cooler Sit-In",
-      prompt:
-        "You catch Darnell and Vinnie eating lukewarm pizza behind the kegs while Tammy storms toward the cooler door with a clipboard.",
-      choices: [
-        {
-          id: "cover_for_boys",
-          label: "Cover for them ('Inventory check!')",
-          familyHint: "manipulator",
-          preview: "Darnell +15 · Vinnie +15 · Tammy -8",
-          cashDelta: 20,
-          credDelta: 10,
-          heatDelta: 2,
-          undermineDelta: 2,
-          relChanges: { darnell: 15, vinnie: 15, tammy: -8 },
-          outcomeText: "You earn two loyal allies and a slice of lukewarm pepperoni.",
-        },
-        {
-          id: "narc_to_tammy",
-          label: "Try-Hard: Side with Tammy's clipboard audit",
-          familyHint: "tryhard",
-          preview: "Tammy +18 · Suspicion -12 · Darnell -14",
-          cashDelta: 30,
-          credDelta: 6,
-          heatDelta: -12,
-          undermineDelta: 0,
-          relChanges: { tammy: 18, darnell: -14, vinnie: -10 },
-          outcomeText: "Tammy awards you a gold star sticker. The cooler crew freezes you out.",
-        },
-        {
-          id: "join_pizza",
-          label: "Ghost: Grab a slice and pretend you're stuck inside",
-          familyHint: "ghost",
-          preview: "Suspicion -8 · +$15 · Darnell +10",
-          cashDelta: 15,
-          credDelta: 8,
-          heatDelta: -8,
-          undermineDelta: 1,
-          relChanges: { darnell: 10, vinnie: 6 },
-          outcomeText: "Nobody can prove you weren't checking the compressor temperature.",
-        },
-      ],
-    },
-    {
-      id: "peach_schnapps_heist",
-      title: "The 2019 Peach Schnapps Incident",
-      prompt:
-        "Rick wants you to peel off an expired promo sticker from 2019 and mark the Peach Schnapps up by $6 as 'Vintage Reserve'.",
-      choices: [
-        {
-          id: "photograph_evidence",
-          label: "Snap a photo for your 'exit leverage' folder",
-          familyHint: "manipulator",
-          preview: "+4 Boss Undermine · Vinnie +12 · +4 Suspicion",
-          cashDelta: 20,
-          credDelta: 14,
-          heatDelta: 4,
-          undermineDelta: 4,
-          relChanges: { vinnie: 12, rick: -6 },
-          outcomeText: "Rick has no idea you just built the smoking gun for Day 3.",
-        },
-        {
-          id: "upsell_it",
-          label: "Bulldozer: Actually sell 3 bottles at $24 each",
-          familyHint: "bulldozer",
-          preview: "+$65 Cash · +10 Cred · Rick +6",
-          cashDelta: 65,
-          credDelta: 10,
+          id: "narc_tammy",
+          label: "Narc: Side with Tammy ('Handbook says zero cooler nachos!')",
+          familyHint: "narc",
+          immediatePreview: "+$25 Cash · +14 Tammy · -16 Darnell",
+          payoffPreview: "2:15 PM Payoff: Cooler Crew freezes you out (+16 Heat, triggers Slacking!)",
+          cashDelta: 25,
+          outputDelta: 8,
           heatDelta: -4,
-          undermineDelta: 0,
-          relChanges: { rick: 6, tammy: 8 },
-          outcomeText: "You convinced a confused tourist it's 'small-batch artisanal'.",
+          relChanges: { tammy: 14, darnell: -16, vinnie: -10 },
+          payoff: {
+            banner: "COOLER CREW FREEZES YOU OUT!",
+            subtitle: "Darnell & Vinnie lock the stockroom dolly and leave you holding the bag",
+            roomId: "stockroom",
+            participants: ["darnell", "vinnie", "tammy"],
+            trigger: "RITUAL_COWORKER_SLACKING",
+            outputDelta: 10,
+            cashDelta: 0,
+            heatDelta: 16,
+            relChanges: { darnell: -8 },
+            lines: [
+              { speakerId: "darnell", text: "Oh look, the Handbook Police need help lifting kegs. Weird." },
+              { speakerId: "vinnie", text: "Good luck with Rick's afternoon audit, snitch." },
+            ],
+            summary: "Cooler Crew froze you out (+16 Heat, triggered Slacking)!",
+          },
+        },
+        {
+          id: "blame_rick",
+          label: "Chaos: Whisper that Rick left the nachos there",
+          familyHint: "chaos",
+          immediatePreview: "+12 Out · +12 Vinnie · +8 Heat",
+          payoffPreview: "2:15 PM Payoff: Tammy audits Rick's office (+20 Out, triggers Audit!)",
+          cashDelta: 0,
+          outputDelta: 12,
+          heatDelta: 8,
+          relChanges: { vinnie: 12, rick: -8 },
+          payoff: {
+            banner: "TAMMY AUDITS RICK'S OFFICE!",
+            subtitle: "Tammy marches straight into Rick's office with a glowing clipboard",
+            roomId: "back_office",
+            participants: ["tammy", "rick"],
+            trigger: "RITUAL_AUDIT",
+            outputDelta: 22,
+            cashDelta: 15,
+            heatDelta: -6,
+            relChanges: { rick: -10, vinnie: 10 },
+            lines: [
+              { speakerId: "tammy", text: "Rick, why are there nacho crumbs on the health log?!" },
+              { speakerId: "rick", text: "GET OUT OF MY OFFICE, TAMMY!" },
+            ],
+            summary: "Tammy audited Rick instead of you (+22 Out, +$15, -6 Heat)!",
+          },
+        },
+      ],
+    },
+    {
+      id: "ls_lunch_schnapps",
+      title: "12:00 PM · The 2019 Peach Schnapps Scheme",
+      prompt:
+        "Rick wants you to relabel expired 2019 peach schnapps as 'Small-Batch Vintage Reserve' for $24 a bottle.",
+      choices: [
+        {
+          id: "sell_vintage",
+          label: "Sociopath: Sell 3 bottles as 'Artisanal Reserve' & pocket the tip",
+          familyHint: "sociopath",
+          immediatePreview: "+$35 Cash · +12 Out · +10 Heat",
+          payoffPreview: "2:15 PM Payoff: Angry customer returns → Rick blames someone (triggers Heat Spike!)",
+          cashDelta: 35,
+          outputDelta: 12,
+          heatDelta: 10,
+          relChanges: { rick: 8 },
+          payoff: {
+            banner: "VINTAGE SCHNAPPS BLOWS UP AT REGISTER!",
+            subtitle: "A furious tourist brings back syrupy 2019 schnapps demanding a manager",
+            roomId: "register",
+            participants: ["rick", "tammy"],
+            trigger: "HEAT_SPIKE",
+            outputDelta: 14,
+            cashDelta: 0,
+            heatDelta: 18,
+            relChanges: { rick: -10 },
+            lines: [
+              { speakerId: "rick", text: "WHO TOLD THAT GUY THIS WAS SMALL-BATCH?!" },
+              { speakerId: "tammy", text: "Checking Cam #1 right now, Rick!" },
+            ],
+            summary: "The Vintage Schnapps blew up (+18 Heat — perfect for Gaslighter chains)!",
+          },
+        },
+        {
+          id: "photo_evidence",
+          label: "Chaos: Snap a photo of the fake labels with Vinnie",
+          familyHint: "chaos",
+          immediatePreview: "+14 Out · +14 Vinnie · -4 Heat",
+          payoffPreview: "2:15 PM Payoff: Vinnie leaks the photo → Rick panics (+24 Out, triggers Praised!)",
+          cashDelta: 0,
+          outputDelta: 14,
+          heatDelta: -4,
+          relChanges: { vinnie: 14, rick: -8 },
+          payoff: {
+            banner: "VINNIE'S RECEIPTS SHAKE RICK UP!",
+            subtitle: "Rick suddenly praises the floor staff so nobody calls the liquor board",
+            roomId: "aisles",
+            participants: ["rick", "vinnie", "tammy"],
+            trigger: "RITUAL_COWORKER_PRAISED",
+            outputDelta: 24,
+            cashDelta: 18,
+            heatDelta: -6,
+            relChanges: { vinnie: 8 },
+            lines: [
+              { speakerId: "rick", text: "Uh—great hustle today, team! Totally legal store!" },
+              { speakerId: "vinnie", text: "Funny how polite he gets when we have photos." },
+            ],
+            summary: "Rick panic-praised the floor (+24 Out, +$18, triggered Praised)!",
+          },
+        },
+        {
+          id: "hide_bottles",
+          label: "Ghost: Stash the whole crate behind the broken ice machine",
+          familyHint: "ghost",
+          immediatePreview: "+12 Out · -10 Heat · +10 Darnell",
+          payoffPreview: "2:15 PM Payoff: Zero drama — peaceful afternoon cooler cruise (+18 Out, -8 Heat)",
+          cashDelta: 0,
+          outputDelta: 12,
+          heatDelta: -10,
+          relChanges: { darnell: 10 },
+          payoff: {
+            banner: "CRATE VANISHES WITHOUT A TRACE",
+            subtitle: "Nobody finds the schnapps, and you coast through the afternoon",
+            roomId: "cooler",
+            participants: ["darnell"],
+            trigger: "RITUAL_BREAKROOM",
+            outputDelta: 18,
+            cashDelta: 12,
+            heatDelta: -8,
+            relChanges: { darnell: 6 },
+            lines: [
+              { speakerId: "darnell", text: "Out of sight, out of mind. Textbook ghost work." },
+            ],
+            summary: "Hidden crate kept the afternoon chill (+18 Out, +$12, -8 Heat)!",
+          },
         },
       ],
     },
@@ -583,10 +713,12 @@ export const LIQUOR_STORE: VenueDef = {
       roomId: "back_office",
       bossId: "rick",
       description:
-        "Rick locks the back-office door to pin the missing lottery cash on you. Your allies and undermine receipts decide who walks out smiling!",
-      winHeadline: "RICK EXPOSED! You walk out with a fat payout and get hired at Apex Synergy Corp!",
-      loseHeadline: "Rick pinned the broken ice machine on you and docked your check.",
-      rewardCash: 160,
+        "Rick locks everyone in his cramped office to pin the broken ice machine & missing lottery cash on YOU!",
+      openingLine: "Nobody leaves this room until somebody pays for my ice machine!",
+      winHeadline: "RICK EXPOSED! You walk out with severance cash & land a job at Apex Synergy Corp!",
+      loseHeadline: "Rick pinned the ice machine on you and wrote you up!",
+      bonusOutputTarget: 150,
+      rewardCash: 95,
     },
   ],
 };
@@ -598,6 +730,7 @@ export const CORPORATE_OFFICE: VenueDef = {
   startDay: 4,
   endDay: 12,
   heatLabel: "HR Heat",
+  hideRoomId: "breakroom",
   worldWidth: WORLD_W,
   worldHeight: WORLD_H,
   playerStart: { x: 240, y: 540 },
@@ -614,9 +747,10 @@ export const CORPORATE_OFFICE: VenueDef = {
       anchors: [
         { x: 130, y: 470 },
         { x: 270, y: 470 },
-        { x: 400, y: 470 },
-        { x: 150, y: 625 },
-        { x: 310, y: 625 },
+        { x: 405, y: 470 },
+        { x: 150, y: 635 },
+        { x: 315, y: 635 },
+        { x: 425, y: 630 },
       ],
     },
     {
@@ -629,9 +763,9 @@ export const CORPORATE_OFFICE: VenueDef = {
       w: 440,
       h: 340,
       anchors: [
-        { x: 145, y: 170 },
-        { x: 280, y: 170 },
-        { x: 390, y: 190 },
+        { x: 145, y: 175 },
+        { x: 280, y: 175 },
+        { x: 395, y: 190 },
         { x: 185, y: 295 },
         { x: 340, y: 295 },
       ],
@@ -646,11 +780,12 @@ export const CORPORATE_OFFICE: VenueDef = {
       w: 300,
       h: 460,
       anchors: [
-        { x: 560, y: 360 },
-        { x: 690, y: 360 },
-        { x: 625, y: 495 },
-        { x: 565, y: 620 },
-        { x: 700, y: 620 },
+        { x: 555, y: 355 },
+        { x: 695, y: 355 },
+        { x: 625, y: 475 },
+        { x: 555, y: 595 },
+        { x: 700, y: 595 },
+        { x: 625, y: 665 },
       ],
     },
     {
@@ -663,9 +798,10 @@ export const CORPORATE_OFFICE: VenueDef = {
       w: 300,
       h: 220,
       anchors: [
-        { x: 565, y: 155 },
-        { x: 690, y: 165 },
+        { x: 555, y: 160 },
+        { x: 695, y: 165 },
         { x: 625, y: 215 },
+        { x: 525, y: 215 },
       ],
     },
     {
@@ -678,9 +814,10 @@ export const CORPORATE_OFFICE: VenueDef = {
       w: 380,
       h: 260,
       anchors: [
-        { x: 870, y: 170 },
+        { x: 865, y: 170 },
         { x: 1010, y: 170 },
-        { x: 940, y: 240 },
+        { x: 940, y: 245 },
+        { x: 1085, y: 240 },
       ],
     },
     {
@@ -693,14 +830,14 @@ export const CORPORATE_OFFICE: VenueDef = {
       w: 380,
       h: 420,
       anchors: [
-        { x: 855, y: 410 },
-        { x: 970, y: 390 },
-        { x: 1090, y: 410 },
-        { x: 855, y: 530 },
-        { x: 1090, y: 530 },
-        { x: 970, y: 620 },
-        { x: 865, y: 625 },
-        { x: 1075, y: 625 },
+        { x: 855, y: 405 },
+        { x: 970, y: 385 },
+        { x: 1090, y: 405 },
+        { x: 850, y: 520 },
+        { x: 1095, y: 520 },
+        { x: 970, y: 625 },
+        { x: 855, y: 635 },
+        { x: 1085, y: 635 },
       ],
     },
   ],
@@ -715,16 +852,11 @@ export const CORPORATE_OFFICE: VenueDef = {
     { x: 930, y: 288, w: 88, h: 24, rooms: ["hr_office", "boardroom"] },
   ],
   solids: [
-    // Cubicle desks
     { x: 75, y: 520, w: 120, h: 48 },
     { x: 265, y: 520, w: 120, h: 48 },
-    // Breakroom counter
     { x: 70, y: 72, w: 210, h: 44 },
-    // Dale's desk
     { x: 560, y: 75, w: 140, h: 52 },
-    // HR desk
     { x: 920, y: 75, w: 140, h: 52 },
-    // Boardroom conference table
     { x: 905, y: 445, w: 130, h: 130 },
   ],
   coworkers: [
@@ -733,52 +865,49 @@ export const CORPORATE_OFFICE: VenueDef = {
       name: "Benny",
       role: "Senior Slacker",
       family: "ghost",
-      basePower: 14,
       startRel: 18,
       shirtColor: "#0d9488",
       hairColor: "#451a03",
       skinColor: "#ffdbac",
-      accentColor: "#99f6e4",
+      accentColor: "#5eead4",
       homeRoom: "cubicles",
-      homePos: { x: 135, y: 470 },
+      homePos: { x: 130, y: 470 },
       signatureQuips: [
-        "My status says 'In a Meeting' since 2024.",
-        "Never volunteer for the birthday card.",
-        "I just walk fast holding a notebook.",
+        "Walk fast with an open laptop. Works every time.",
+        "I've been 'aligning stakeholders' since 2022.",
+        "My mouse jiggler deserves a promotion.",
       ],
     },
     {
       id: "tina",
       name: "Tina",
       role: "Reply-All Queen",
-      family: "tryhard",
-      basePower: 16,
-      startRel: 0,
+      family: "narc",
+      startRel: -4,
       shirtColor: "#d97706",
       hairColor: "#78350f",
       skinColor: "#f1c27d",
-      accentColor: "#fef08a",
+      accentColor: "#fde68a",
       homeRoom: "cubicles",
       homePos: { x: 270, y: 470 },
       signatureQuips: [
-        "Replying all to say: GREAT synergy!",
-        "Did everyone read my 14-tab sheet?",
-        "I color-coded the breakroom fridge!",
+        "Per my last email at 6:04 AM...",
+        "Looping in Dale & Brenda for visibility!",
+        "Did everyone read the 40-page pre-read?",
       ],
     },
     {
       id: "trevor",
       name: "Trevor",
-      role: "Hallway Climber",
-      family: "manipulator",
-      basePower: 17,
+      role: "Credit Vulture",
+      family: "sociopath",
       startRel: -10,
       shirtColor: "#9333ea",
       hairColor: "#1f2937",
       skinColor: "#e0ac69",
       accentColor: "#e9d5ff",
       homeRoom: "breakroom",
-      homePos: { x: 280, y: 170 },
+      homePos: { x: 280, y: 175 },
       signatureQuips: [
         "Love your idea—I'll pitch it to Dale!",
         "Let's circle back offline, champ.",
@@ -789,9 +918,8 @@ export const CORPORATE_OFFICE: VenueDef = {
       id: "dale",
       name: "Dale",
       role: "Middle Manager",
-      family: "bulldozer",
+      family: "sociopath",
       isBoss: true,
-      basePower: 22,
       startRel: -14,
       shirtColor: "#dc2626",
       hairColor: "#71717a",
@@ -809,15 +937,14 @@ export const CORPORATE_OFFICE: VenueDef = {
       id: "priya",
       name: "Priya",
       role: "Ops Perfectionist",
-      family: "tryhard",
-      basePower: 18,
+      family: "narc",
       startRel: 8,
       shirtColor: "#ca8a04",
       hairColor: "#111827",
       skinColor: "#c68642",
       accentColor: "#fde047",
       homeRoom: "cubicles",
-      homePos: { x: 400, y: 470 },
+      homePos: { x: 405, y: 470 },
       signatureQuips: [
         "My Gantt chart has a Gantt chart.",
         "Who booked the Boardroom without an agenda?",
@@ -828,15 +955,14 @@ export const CORPORATE_OFFICE: VenueDef = {
       id: "marcus",
       name: "Marcus",
       role: "Breakroom Charmer",
-      family: "manipulator",
-      basePower: 17,
+      family: "chaos",
       startRel: 12,
       shirtColor: "#7c3aed",
       hairColor: "#18181b",
       skinColor: "#8d5524",
       accentColor: "#c4b5fd",
       homeRoom: "breakroom",
-      homePos: { x: 155, y: 295 },
+      homePos: { x: 145, y: 295 },
       signatureQuips: [
         "Who microwaved tilapia again?!",
         "Dale's sweating—VP Vance is watching.",
@@ -847,16 +973,15 @@ export const CORPORATE_OFFICE: VenueDef = {
       id: "vance",
       name: "VP Vance",
       role: "Executive Shark",
-      family: "bulldozer",
+      family: "sociopath",
       isBoss: true,
-      basePower: 27,
       startRel: -20,
       shirtColor: "#991b1b",
       hairColor: "#e4e4e7",
       skinColor: "#f1c27d",
       accentColor: "#fbbf24",
       homeRoom: "boardroom",
-      homePos: { x: 970, y: 390 },
+      homePos: { x: 970, y: 385 },
       signatureQuips: [
         "I want 110% disruption by Q4.",
         "Trim the fat. Keep the sharks.",
@@ -867,9 +992,8 @@ export const CORPORATE_OFFICE: VenueDef = {
       id: "brenda",
       name: "HR Brenda",
       role: "Culture Enforcer",
-      family: "tryhard",
+      family: "narc",
       isHr: true,
-      basePower: 21,
       startRel: 0,
       shirtColor: "#be185d",
       hairColor: "#4c1d95",
@@ -884,315 +1008,365 @@ export const CORPORATE_OFFICE: VenueDef = {
       ],
     },
   ],
-  rituals: [
+  forecasts: [
     {
-      startMin: 540,
-      endMin: 595,
+      id: "meeting_marathon",
+      headline: "Calendar Apocalypse: Back-to-back 'Quick Syncs' → 2x Meetings!",
+      hint: "Fake Calendar Block, Beer Cooler Hideout & Reply-All Warrior feast today.",
+      boostedTrigger: "RITUAL_MEETING",
+    },
+    {
+      id: "hr_audit_day",
+      headline: "HR Brenda's Culture Compliance Sweep → 2x Audits!",
+      hint: "Bus Thrower & Reply-All Warrior turn Audits into huge Output spikes.",
+      boostedTrigger: "RITUAL_AUDIT",
+    },
+    {
+      id: "exec_shoutout",
+      headline: "VP Vance is handing out Q4 Shoutouts → 2x Coworker Praised!",
+      hint: "Credit Thief → Gaslighter → Fake Empathy can chain x3+!",
+      boostedTrigger: "RITUAL_COWORKER_PRAISED",
+    },
+    {
+      id: "fish_breakroom",
+      headline: "Someone microwaved tilapia + Mandatory Cake → 2x Breakroom!",
+      hint: "Paid to Poop, Water Cooler Rumor & Policy Narc pop off.",
+      boostedTrigger: "RITUAL_BREAKROOM",
+    },
+    {
+      id: "dale_prowl",
+      headline: "Dale is prowling the cubicles at 4:45 PM → 2x Boss Checks!",
+      hint: "Hideout or Fake Doctor's Note will save your Heat meter.",
+      boostedTrigger: "RITUAL_BOSS_CHECK",
+    },
+  ],
+  ritualPool: [
+    {
+      id: "co_standup",
       banner: 'MANDATORY "5-MIN" STANDUP',
-      subtitle: "Currently on minute 24 while Dale reads his own slides aloud",
-      playerRoom: "hall",
-      assignments: {
-        benny: "hall",
-        tina: "hall",
-        trevor: "hall",
-        dale: "hall",
-        priya: "hall",
-        marcus: "hall",
-        vance: "boardroom",
-        brenda: "hr_office",
-      },
+      subtitle: "Minute 26 while Dale reads his own 19-slide deck word-for-word",
+      trigger: "RITUAL_HUDDLE",
+      triggerBadge: "HUDDLE",
+      gatherRoom: "hall",
+      participants: ["dale", "benny", "tina", "trevor", "priya"],
       ambientLines: [
         { speakerId: "dale", text: "Quick 5-min standup! Slide 1 of 19..." },
         { speakerId: "benny", text: "My knees are locking up." },
       ],
-      clashCandidates: ["dale", "trevor", "tina"],
+      baseOutput: 14,
+      baseHeat: 9,
     },
     {
-      startMin: 595,
-      endMin: 645,
+      id: "co_laptop_walk",
       banner: "BRISK LAPTOP POWER-WALK",
-      subtitle: "Striding furiously with an open laptop so nobody assigns you work",
-      playerRoom: "cubicles",
+      subtitle: "Walking fast with an open spreadsheet so nobody assigns you work",
+      trigger: "RITUAL_WORK_DUMP",
+      triggerBadge: "WORK DUMP",
+      gatherRoom: "hall",
+      participants: ["benny", "priya", "trevor"],
+      ambientLines: [
+        { speakerId: "benny", text: "Carry an open laptop + furrowed brow = untouchable." },
+        { speakerId: "priya", text: "Quick favor—can you own Q4 reconciliation by 2?" },
+      ],
+      baseOutput: 15,
+      baseHeat: 8,
       carryLaptop: true,
-      assignments: {
-        benny: "hall",
-        tina: "cubicles",
-        trevor: "hall",
-        dale: "dale_office",
-        priya: "cubicles",
-        marcus: "breakroom",
-        vance: "boardroom",
-        brenda: "hr_office",
-      },
-      ambientLines: [
-        { speakerId: "benny", text: "Walk fast, furrow brow, dodge eye contact." },
-        { speakerId: "priya", text: "Is your laptop even turned on?" },
-      ],
-      clashCandidates: ["priya", "tina", "benny"],
     },
     {
-      startMin: 645,
-      endMin: 685,
-      banner: "BREAKROOM FISH MICROWAVE",
-      subtitle: "Someone reheated salmon for 4 minutes and fled the scene",
-      playerRoom: "breakroom",
-      assignments: {
-        benny: "breakroom",
-        tina: "cubicles",
-        trevor: "breakroom",
-        dale: "dale_office",
-        priya: "cubicles",
-        marcus: "breakroom",
-        vance: "boardroom",
-        brenda: "hr_office",
-      },
+      id: "co_fish_micro",
+      banner: "BREAKROOM TILAPIA INCIDENT",
+      subtitle: "Someone hit '+3:00' on leftover fish next to HR's Mandatory Fun cake",
+      trigger: "RITUAL_BREAKROOM",
+      triggerBadge: "BREAKROOM",
+      gatherRoom: "breakroom",
+      participants: ["marcus", "benny", "brenda"],
       ambientLines: [
-        { speakerId: "marcus", text: "WHO MICROWAVED TILAPIA AT 10:50 AM?!" },
-        { speakerId: "trevor", text: "Smells like... bold leadership to me." },
+        { speakerId: "marcus", text: "Who microwaved tilapia?! My eyes are watering!" },
+        { speakerId: "brenda", text: "Don't forget Mandatory Birthday Cake at 11:30!" },
       ],
-      clashCandidates: ["marcus", "trevor", "benny"],
+      baseOutput: 13,
+      baseHeat: 7,
     },
     {
-      startMin: 685,
-      endMin: 720,
-      banner: "PRE-MEETING ALIGNMENT SYNC",
-      subtitle: "A 35-minute meeting to plan the agenda for the 2:00 PM meeting",
-      playerRoom: "dale_office",
-      assignments: {
-        benny: "cubicles",
-        tina: "dale_office",
-        trevor: "dale_office",
-        dale: "dale_office",
-        priya: "dale_office",
-        marcus: "hall",
-        vance: "boardroom",
-        brenda: "hr_office",
-      },
-      ambientLines: [
-        { speakerId: "dale", text: "Let's align on our alignment before the 2 PM." },
-        { speakerId: "tina", text: "I made a pre-read for the pre-meeting!" },
-      ],
-      clashCandidates: ["dale", "priya", "tina"],
-    },
-    // Afternoon (1:00 PM - 5:00 PM)
-    {
-      startMin: 780,
-      endMin: 840,
-      banner: "CIRCLING BACK IN THE HALLWAY",
-      subtitle: "'Let's put a pin in that and boil the ocean offline'",
-      playerRoom: "hall",
-      assignments: {
-        benny: "cubicles",
-        tina: "hall",
-        trevor: "hall",
-        dale: "dale_office",
-        priya: "cubicles",
-        marcus: "hall",
-        vance: "boardroom",
-        brenda: "hr_office",
-      },
-      ambientLines: [
-        { speakerId: "trevor", text: "Let's circle back and socialize that deck." },
-        { speakerId: "marcus", text: "Nobody here has done real work since Tuesday." },
-      ],
-      clashCandidates: ["trevor", "marcus", "tina"],
-    },
-    {
-      startMin: 840,
-      endMin: 915,
+      id: "co_email_meeting",
       banner: "MEETING THAT COULD'VE BEEN AN EMAIL",
-      subtitle: "Everyone files into the Boardroom to watch VP Vance nod sternly",
-      playerRoom: "boardroom",
-      assignments: {
-        benny: "boardroom",
-        tina: "boardroom",
-        trevor: "boardroom",
-        dale: "boardroom",
-        priya: "boardroom",
-        marcus: "boardroom",
-        vance: "boardroom",
-        brenda: "boardroom",
-      },
+      subtitle: "60 minutes in the Boardroom to schedule a follow-up sync",
+      trigger: "RITUAL_MEETING",
+      triggerBadge: "MEETING",
+      gatherRoom: "boardroom",
+      participants: ["dale", "trevor", "priya", "tina"],
       ambientLines: [
-        { speakerId: "vance", text: "Any questions before we schedule a follow-up?" },
-        { speakerId: "benny", text: "This entire hour was 2 bullet points." },
+        { speakerId: "dale", text: "Let's circle back to align on our alignment." },
+        { speakerId: "trevor", text: "Love that! Let's book a pre-sync for the sync." },
       ],
-      clashCandidates: ["vance", "dale", "priya"],
+      baseOutput: 14,
+      baseHeat: 12,
     },
     {
-      startMin: 915,
-      endMin: 975,
-      banner: "MANDATORY FUN BIRTHDAY CAKE",
-      subtitle: "Awkwardly singing Happy Birthday to an intern nobody knows",
-      playerRoom: "breakroom",
-      assignments: {
-        benny: "breakroom",
-        tina: "breakroom",
-        trevor: "breakroom",
-        dale: "dale_office",
-        priya: "breakroom",
-        marcus: "breakroom",
-        vance: "boardroom",
-        brenda: "breakroom",
-      },
+      id: "co_trevor_praise",
+      banner: "VP VANCE'S SPOTLIGHT SHOUTOUT",
+      subtitle: "VP Vance praises Trevor for 'disrupting the Q4 pipeline' in front of everyone",
+      trigger: "RITUAL_COWORKER_PRAISED",
+      triggerBadge: "PRAISED",
+      gatherRoom: "boardroom",
+      participants: ["vance", "trevor", "dale"],
       ambientLines: [
-        { speakerId: "brenda", text: "SMILE! Mandatory Fun is tracked on your review!" },
-        { speakerId: "marcus", text: "Grocery store frosting tastes like corporate morale." },
+        { speakerId: "vance", text: "Trevor! That synergy slide was pure shark energy!" },
+        { speakerId: "trevor", text: "All in a day's hustle, VP Vance! 😊" },
       ],
-      clashCandidates: ["brenda", "marcus", "benny"],
+      baseOutput: 12,
+      baseHeat: 7,
     },
     {
-      startMin: 975,
-      endMin: 1020,
-      banner: '"GOT A QUICK SEC?" AMBUSH',
-      subtitle: "Dale hovering by your cubicle at 4:45 PM with an 'urgent' ask",
-      playerRoom: "cubicles",
-      assignments: {
-        benny: "cubicles",
-        tina: "cubicles",
-        trevor: "hall",
-        dale: "cubicles",
-        priya: "cubicles",
-        marcus: "breakroom",
-        vance: "boardroom",
-        brenda: "hr_office",
-      },
+      id: "co_hr_audit",
+      banner: "HR BRENDA'S BADGE-SWIPE AUDIT",
+      subtitle: "Brenda cross-checks everyone's 9:01 AM arrivals with a neon highlighter",
+      trigger: "RITUAL_AUDIT",
+      triggerBadge: "AUDIT",
+      gatherRoom: "hr_office",
+      participants: ["brenda", "tina", "benny"],
       ambientLines: [
-        { speakerId: "dale", text: "Hey, got a quick sec? Need a 12-slide deck by 5." },
-        { speakerId: "benny", text: "Already logged off. Peace." },
+        { speakerId: "brenda", text: "Just a friendly Culture Alignment badge check!" },
+        { speakerId: "tina", text: "I logged in at 7:42 AM, Brenda, check my spreadsheet!" },
       ],
-      clashCandidates: ["dale", "trevor"],
+      baseOutput: 14,
+      baseHeat: 15,
     },
-  ],
-  forecasts: [
-    "Welcome to Apex Synergy Corp! Dale is scouting for someone to blame for Q3.",
-    "Trevor is practicing stealing your slide deck in the breakroom mirror.",
-    "SHOWDOWN DAY: A rival coworker is plotting a hallway ambush before 5 PM.",
-    "HR Brenda launched 'Mandatory Fun Week'—smile or lose credibility.",
-    "SHOWDOWN DAY: Dale's Performance Review! Stack allies & undermine him.",
-    "VP Vance is touring the floor; everyone is walking briskly with open laptops.",
-    "SHOWDOWN DAY: HR Tribal Council! Every coworker votes KEEP or FIRE in the Boardroom.",
-    "Rumors of a C-suite shakeup—Executive Boardroom Coup is tomorrow!",
-    "FINALE: The Boardroom Coup! Take VP Vance's seat and claim Wall Street Partner!",
+    {
+      id: "co_quick_sec",
+      banner: '4:45 PM "GOT A QUICK SEC?" AMBUSH',
+      subtitle: "Dale lurks behind your monitor holding a sticky note right before 5:00",
+      trigger: "RITUAL_BOSS_CHECK",
+      triggerBadge: "BOSS CHECK",
+      gatherRoom: "cubicles",
+      participants: ["dale", "priya"],
+      ambientLines: [
+        { speakerId: "dale", text: "Hey champ—got a quick sec? Need a deck by 5:00." },
+        { speakerId: "priya", text: "I already color-coded my backup deck, Dale!" },
+      ],
+      baseOutput: 13,
+      baseHeat: 17,
+    },
+    {
+      id: "co_mouse_jiggler",
+      banner: "BENNY'S GREEN-DOT SLACKING",
+      subtitle: "Benny's Teams status has been 'Presenting' for 4 hours while he naps",
+      trigger: "RITUAL_COWORKER_SLACKING",
+      triggerBadge: "SLACKING",
+      gatherRoom: "cubicles",
+      participants: ["benny", "tina", "marcus"],
+      ambientLines: [
+        { speakerId: "benny", text: "Pro tip: set status to 'In a Call' and take a nap." },
+        { speakerId: "tina", text: "He's been 'Presenting' to nobody since 10 AM!" },
+      ],
+      baseOutput: 12,
+      baseHeat: 8,
+    },
+    {
+      id: "co_water_cooler",
+      banner: "CENTRAL HALL RUMOR MILL",
+      subtitle: "Marcus spills who's actually on VP Vance's chop list by the water cooler",
+      trigger: "RITUAL_BREAKROOM",
+      triggerBadge: "BREAKROOM",
+      gatherRoom: "breakroom",
+      participants: ["marcus", "trevor", "benny"],
+      ambientLines: [
+        { speakerId: "marcus", text: "Word is Dale's budget is 40% over. Grab popcorn." },
+        { speakerId: "trevor", text: "Fascinating... totally unrelated, I'm updating my résumé." },
+      ],
+      baseOutput: 14,
+      baseHeat: 6,
+    },
+    {
+      id: "co_reorg_deck",
+      banner: "EMERGENCY Q4 SYNERGY DECK DUMP",
+      subtitle: "Dale forwards an email with 11 attachments saying 'Pls fix thx'",
+      trigger: "RITUAL_WORK_DUMP",
+      triggerBadge: "WORK DUMP",
+      gatherRoom: "cubicles",
+      participants: ["dale", "tina", "priya"],
+      ambientLines: [
+        { speakerId: "dale", text: "Pls fix thx — sent from my iPhone on the golf course." },
+        { speakerId: "tina", text: "I'm replying-all so everyone sees I opened it first!" },
+      ],
+      baseOutput: 15,
+      baseHeat: 11,
+    },
   ],
   lunchEvents: [
     {
-      id: "trevor_idea_theft",
-      title: "Trevor Pitched Your Deck",
+      id: "co_lunch_deck",
+      title: "12:00 PM · Breakroom Sabotage",
       prompt:
-        "You overhear Trevor pitching YOUR exact cost-saving idea to Dale outside the breakroom—word for word, even keeping your typo.",
+        "Trevor offers to 'present your Q4 deck to VP Vance for you' — but you know Slide 4 has a giant typo.",
       choices: [
         {
-          id: "passive_cc_strike",
-          label: "Manipulator: Reply-All with the timestamped original file",
-          familyHint: "manipulator",
-          preview: "+3 Undermine · Priya +14 · Trevor -16 · +4 Heat",
-          cashDelta: 45,
-          credDelta: 16,
+          id: "let_trevor_burn",
+          label: "Sociopath: Smile and hand him the broken deck",
+          familyHint: "sociopath",
+          immediatePreview: "+16 Out · +10 Marcus · -12 Trevor",
+          payoffPreview: "2:15 PM Payoff: Trevor's stolen deck EXPLODES in the Boardroom (+32 Out, triggers Written Up!)",
+          cashDelta: 0,
+          outputDelta: 16,
           heatDelta: 4,
-          undermineDelta: 3,
-          relChanges: { priya: 14, marcus: 10, trevor: -16 },
-          outcomeText: "'Just sharing the v1 from last week for context! 😊' Trevor turns beet red.",
+          relChanges: { trevor: -12, marcus: 10 },
+          payoff: {
+            banner: "TREVOR'S STOLEN DECK EXPLODES IN BOARDROOM!",
+            subtitle: "Slide 4 reads 'SYNERGY IS A SCAM' in 72pt Comic Sans on the projector",
+            roomId: "boardroom",
+            participants: ["trevor", "vance", "dale"],
+            trigger: "COWORKER_WRITTEN_UP",
+            outputDelta: 32,
+            cashDelta: 25,
+            heatDelta: -8,
+            relChanges: { trevor: -15, vance: 8 },
+            lines: [
+              { speakerId: "vance", text: "TREVOR! Why does Slide 4 say 'SYNERGY IS A SCAM'?!" },
+              { speakerId: "trevor", text: "I—uh—that wasn't—I'll circle back offline!!" },
+            ],
+            summary: "Trevor got roasted in front of VP Vance (+32 Out, +$25, triggered Written Up)!",
+          },
         },
         {
-          id: "confront_loudly",
-          label: "Bulldozer: Walk up and ask Trevor to explain slide 4",
-          familyHint: "bulldozer",
-          preview: "+$70 Cash · +12 Cred · +10 Heat · Trevor -20",
-          cashDelta: 70,
-          credDelta: 12,
-          heatDelta: 10,
-          undermineDelta: 2,
-          relChanges: { trevor: -20, dale: 6 },
-          outcomeText: "Trevor stammers through a blank stare. Dale respects the alpha move.",
-        },
-        {
-          id: "let_it_burn",
-          label: "Ghost: Let him own it—you know the math is broken",
-          familyHint: "ghost",
-          preview: "Heat -12 · Benny +14 · +2 Undermine",
+          id: "cc_everyone",
+          label: "Narc: Fix Slide 4 and Reply-All the whole company before Trevor can",
+          familyHint: "narc",
+          immediatePreview: "+$25 Cash · +18 Out · +8 Heat",
+          payoffPreview: "2:15 PM Payoff: Tina & Priya praise your hustle (triggers Coworker Praised!)",
           cashDelta: 25,
-          credDelta: 8,
-          heatDelta: -12,
-          undermineDelta: 2,
-          relChanges: { benny: 14, trevor: -6 },
-          outcomeText: "Benny fist-bumps you silently. Trevor inherits a ticking time bomb.",
+          outputDelta: 18,
+          heatDelta: 8,
+          relChanges: { priya: 12, tina: 10, trevor: -14 },
+          payoff: {
+            banner: "YOUR REPLY-ALL STEALS THE SPOTLIGHT!",
+            subtitle: "Dale applauds your 'proactive transparency' while Trevor seethes",
+            roomId: "hall",
+            participants: ["dale", "priya", "trevor"],
+            trigger: "RITUAL_COWORKER_PRAISED",
+            outputDelta: 26,
+            cashDelta: 15,
+            heatDelta: 4,
+            relChanges: { dale: 8 },
+            lines: [
+              { speakerId: "dale", text: "Now THAT'S proactive visibility! Great deck!" },
+              { speakerId: "trevor", text: "Cool. Super cool. Definitely not mad." },
+            ],
+            summary: "Your Reply-All hijacked the praise (+26 Out, +$15, triggered Praised)!",
+          },
+        },
+        {
+          id: "lunch_nap",
+          label: "Ghost: Ignore the deck and eat tacos in your car with Benny",
+          familyHint: "ghost",
+          immediatePreview: "-14 Heat · +14 Benny · +10 Out",
+          payoffPreview: "2:15 PM Payoff: Benny covers your afternoon standup (+22 Out, -10 Heat)",
+          cashDelta: 0,
+          outputDelta: 10,
+          heatDelta: -14,
+          relChanges: { benny: 14 },
+          payoff: {
+            banner: "BENNY COVERS YOUR AFTERNOON SYNC!",
+            subtitle: "Benny shares his 'Looks Like You're Typing' script and cools HR off",
+            roomId: "breakroom",
+            participants: ["benny", "marcus"],
+            trigger: "RITUAL_BREAKROOM",
+            outputDelta: 22,
+            cashDelta: 15,
+            heatDelta: -10,
+            relChanges: { benny: 6 },
+            lines: [
+              { speakerId: "benny", text: "Told Dale you were 'deep in a client war room'. Nailed it." },
+            ],
+            summary: "Car-taco truce with Benny paid off (+22 Out, +$15, -10 Heat)!",
+          },
         },
       ],
     },
     {
-      id: "mandatory_fun_committee",
-      title: "Brenda's Mandatory Fun Draft",
+      id: "co_lunch_cake",
+      title: "12:00 PM · HR Brenda's Mandatory Fun",
       prompt:
-        "HR Brenda corners you by the microwave and asks you to chair the 'Q4 Trust-Fall & Potluck Committee'.",
+        "Brenda announces a surprise 'Trust Fall & Icebreaker Circle' during your only 30 minutes of peace.",
       choices: [
         {
-          id: "volunteer_strategically",
-          label: "Try-Hard: Accept & expense $90 of 'team donuts'",
-          familyHint: "tryhard",
-          preview: "Heat -15 · Brenda +18 · Tina +12 · +$35",
-          cashDelta: 35,
-          credDelta: 10,
-          heatDelta: -15,
-          undermineDelta: 0,
-          relChanges: { brenda: 18, tina: 12, benny: -6 },
-          outcomeText: "Brenda beams. Your HR file suddenly glows with golden synergy.",
+          id: "drop_dale",
+          label: "Chaos: 'Accidentally' let Dale fall onto the donut table",
+          familyHint: "chaos",
+          immediatePreview: "+20 Out · +14 Heat · +12 Marcus",
+          payoffPreview: "2:15 PM Payoff: HR Emergency Review → Heat Spike fuels Sociopath/Chaos chains!",
+          cashDelta: 0,
+          outputDelta: 20,
+          heatDelta: 14,
+          relChanges: { marcus: 12, benny: 12, dale: -18 },
+          payoff: {
+            banner: "DALE'S DONUT-TABLE FALL TRIGGERS HR PROBE!",
+            subtitle: "Brenda bursts in with an incident form — huge Heat Spike chain fuel!",
+            roomId: "hr_office",
+            participants: ["brenda", "dale", "marcus"],
+            trigger: "HEAT_SPIKE",
+            outputDelta: 18,
+            cashDelta: 20,
+            heatDelta: 18,
+            relChanges: { marcus: 8 },
+            lines: [
+              { speakerId: "dale", text: "There is Boston creme in my Bluetooth earpiece!!" },
+              { speakerId: "brenda", text: "Everyone to HR! Someone is getting written up!" },
+            ],
+            summary: "Trust-fall chaos triggered an HR Heat Spike (+18 Out, +$20, +18 Heat)!",
+          },
         },
         {
-          id: "calendar_block_dodge",
-          label: "Ghost: Show her your fake 'Deep Focus Sync' calendar",
+          id: "fake_client_call",
+          label: "Ghost: Hold phone to ear and whisper 'Huge Q4 deal' while backing out",
           familyHint: "ghost",
-          preview: "Heat -8 · Benny +16 · +$25",
-          cashDelta: 25,
-          credDelta: 8,
-          heatDelta: -8,
-          undermineDelta: 1,
-          relChanges: { benny: 16, marcus: 8 },
-          outcomeText: "She backs away slowly. Nobody questions a color-coded Focus Block.",
-        },
-        {
-          id: "nominate_dale",
-          label: "Manipulator: Nominate Dale 'to boost his leadership optics'",
-          familyHint: "manipulator",
-          preview: "+4 Undermine · Marcus +14 · Dale -12",
-          cashDelta: 40,
-          credDelta: 14,
-          heatDelta: 4,
-          undermineDelta: 4,
-          relChanges: { marcus: 14, brenda: 8, dale: -12 },
-          outcomeText: "Dale now has to buy paper plates at Target after work.",
-        },
-      ],
-    },
-    {
-      id: "reply_all_storm",
-      title: "The 400-Person Reply-All Storm",
-      prompt:
-        "Someone accidentally emailed the entire company 'Please remove me from this list' and 47 people just replied-all to say 'STOP REPLYING ALL'.",
-      choices: [
-        {
-          id: "reply_all_meme",
-          label: "Bulldozer: Reply-All with 'UNSUBSCRIBE' in 24pt red font",
-          familyHint: "bulldozer",
-          preview: "+$60 Cash · +14 Cred · +9 Heat",
-          cashDelta: 60,
-          credDelta: 14,
-          heatDelta: 9,
-          undermineDelta: 2,
-          relChanges: { vance: 8, benny: 12, tina: -12 },
-          outcomeText: "VP Vance secretly respects the chaos. IT cries softly.",
-        },
-        {
-          id: "bcc_fix",
-          label: "Try-Hard: Calmly explain BCC etiquette in a color-coded memo",
-          familyHint: "tryhard",
-          preview: "Heat -12 · Priya +16 · Tina +14",
-          cashDelta: 35,
-          credDelta: 12,
+          immediatePreview: "-12 Heat · +14 Out · +$15",
+          payoffPreview: "2:15 PM Payoff: Everyone assumes you're closing a whale (+24 Out, triggers Meeting!)",
+          cashDelta: 15,
+          outputDelta: 14,
           heatDelta: -12,
-          undermineDelta: 0,
-          relChanges: { priya: 16, tina: 14 },
-          outcomeText: "Priya calls it 'a triumph of operational excellence'.",
+          relChanges: { benny: 10 },
+          payoff: {
+            banner: "FAKE CLIENT CALL BUYS YOU RESPECT!",
+            subtitle: "Dale cancels your afternoon busywork so you can 'close the whale'",
+            roomId: "cubicles",
+            participants: ["dale", "benny"],
+            trigger: "RITUAL_MEETING",
+            outputDelta: 24,
+            cashDelta: 15,
+            heatDelta: -8,
+            relChanges: { dale: 8 },
+            lines: [
+              { speakerId: "dale", text: "Don't bother them—they're closing Q4!" },
+              { speakerId: "benny", text: "Legend. You were literally calling voicemail." },
+            ],
+            summary: "Fake client call dodged busywork (+24 Out, +$15, -8 Heat)!",
+          },
+        },
+        {
+          id: "lead_icebreaker",
+          label: "Narc: Volunteer to run Brenda's spreadsheet icebreaker",
+          familyHint: "narc",
+          immediatePreview: "+$30 Cash · -10 Heat · +14 Brenda",
+          payoffPreview: "2:15 PM Payoff: Brenda rewards you during her afternoon Audit (+26 Out, triggers Audit!)",
+          cashDelta: 30,
+          outputDelta: 12,
+          heatDelta: -10,
+          relChanges: { brenda: 14, tina: 8, benny: -10 },
+          payoff: {
+            banner: "BRENDA'S AUDIT GOLD STAR!",
+            subtitle: "Brenda cites you as a 'Culture Champion' during the afternoon audit",
+            roomId: "hr_office",
+            participants: ["brenda", "tina"],
+            trigger: "RITUAL_AUDIT",
+            outputDelta: 26,
+            cashDelta: 20,
+            heatDelta: -6,
+            relChanges: { brenda: 8 },
+            lines: [
+              { speakerId: "brenda", text: "Gold star for leading Trust Falls! Auditing everyone else!" },
+            ],
+            summary: "Brenda gave you Audit immunity (+26 Out, +$20, -6 Heat)!",
+          },
         },
       ],
     },
@@ -1204,21 +1378,25 @@ export const CORPORATE_OFFICE: VenueDef = {
       roomId: "hall",
       bossId: "dynamic_vendetta",
       description:
-        "Your biggest rival corners you in the Central Hall in front of the whole floor!",
-      winHeadline: "Rival crushed in front of the water cooler! Your Credibility skyrockets.",
-      loseHeadline: "Your rival won the hallway gossip war—HR Heat spikes!",
-      rewardCash: 130,
+        "Whoever hates you most corners you in Central Hall in front of the entire floor!",
+      openingLine: "Everyone stop! I have receipts on what they've been doing all week!",
+      winHeadline: "You flipped the room and turned their meltdown into a promotion!",
+      loseHeadline: "Their callout landed — HR slapped a Write-Up on your desk!",
+      bonusOutputTarget: 220,
+      rewardCash: 90,
     },
     {
       day: 8,
-      title: "Dale's Performance Review",
+      title: "Dale's Surprise Performance Review",
       roomId: "dale_office",
       bossId: "dale",
       description:
-        "Dale calls you into his Corner Office for a 'surprise alignment check'. Your Allies & Undermine stacks flip the script!",
-      winHeadline: "You turned Dale's own KPIs against him! Dale is sweating bullets.",
-      loseHeadline: "Dale put you on a '30-Day Synergy Improvement Plan'.",
-      rewardCash: 180,
+        "Dale pulls the floor into his corner office with a red marker and a PIP form!",
+      openingLine: "Let's double-click on why your synergy metrics look suspicious!",
+      winHeadline: "You hijacked Dale's review so hard HE got put on a PIP!",
+      loseHeadline: "Dale's buzzword barrage stuck — +1 Write-Up!",
+      bonusOutputTarget: 270,
+      rewardCash: 105,
     },
     {
       day: 10,
@@ -1227,10 +1405,12 @@ export const CORPORATE_OFFICE: VenueDef = {
       bossId: "brenda",
       isTribalCouncil: true,
       description:
-        "Everyone files into the Boardroom! Each coworker casts a live KEEP or FIRE vote before Brenda's final ruling.",
-      winHeadline: "THE TRIBE HAS SPOKEN: KEEP! Brenda tears up your write-up!",
-      loseHeadline: "The floor voted FIRE—you barely survive on probation with massive HR Heat!",
-      rewardCash: 220,
+        "HR Brenda gathers all 8 coworkers around the Boardroom table to vote KEEP or FIRE!",
+      openingLine: "The tribe will now cast their Culture Fit ballots. KEEP or FIRE!",
+      winHeadline: "THE TRIBE HAS SPOKEN: KEEP! You survived HR Tribal Council!",
+      loseHeadline: "The floor voted FIRE! HR hit you with an emergency Write-Up!",
+      bonusOutputTarget: 325,
+      rewardCash: 120,
     },
     {
       day: 12,
@@ -1238,15 +1418,108 @@ export const CORPORATE_OFFICE: VenueDef = {
       roomId: "boardroom",
       bossId: "vance",
       description:
-        "Final Showdown! Take VP Vance's chair in front of the entire company and punch your ticket to Wall Street Partner!",
-      winHeadline: "BOARDROOM COUP COMPLETE! You own the floor and unlock Wall Street Partner!",
-      loseHeadline: "VP Vance out-bulldozed your pitch—regroup and strike again!",
-      rewardCash: 400,
+        "Final Showdown! VP Vance calls an all-hands restructuring. Hit Quota & trigger your ultimate combo to take the corner office!",
+      openingLine: "One chair left at the executive table. Show me your final numbers!",
+      winHeadline: "BOARDROOM COUP COMPLETE! You own Apex Synergy Corp!",
+      loseHeadline: "VP Vance out-synergized you at the finish line!",
+      bonusOutputTarget: 390,
+      rewardCash: 250,
     },
   ],
 };
 
-export const VENUES: Record<StageId, VenueDef> = {
-  liquor_store: LIQUOR_STORE,
-  corporate_office: CORPORATE_OFFICE,
-};
+export function venueForDay(day: number): VenueDef {
+  return day <= LIQUOR_STORE.endDay ? LIQUOR_STORE : CORPORATE_OFFICE;
+}
+
+export function pickForecast(venue: VenueDef, day: number, runSeed: number): DailyForecast {
+  const idx = (day - venue.startDay + runSeed) % venue.forecasts.length;
+  return venue.forecasts[idx];
+}
+
+// Build a varied 6-ritual schedule (3 Morning + 3 Afternoon) shaped by today's Forecast,
+// avoiding verbatim repeats from the previous day's ritual IDs.
+export function buildDailySchedule(
+  venue: VenueDef,
+  day: number,
+  forecast: DailyForecast,
+  prevDayRitualIds: string[] = [],
+  runSeed = 0,
+): ScheduledRitual[] {
+  const pool = [...venue.ritualPool];
+  const prevSet = new Set(prevDayRitualIds);
+
+  // Deterministic shuffle using day + runSeed
+  const seededScore = (id: string, salt: number): number => {
+    let h = (day * 37 + runSeed * 13 + salt * 19) >>> 0;
+    for (let i = 0; i < id.length; i++) {
+      h = ((h << 5) - h + id.charCodeAt(i)) >>> 0;
+    }
+    return h;
+  };
+
+  // Prefer rituals matching today's forecast trigger (up to 2)
+  const boosted = pool
+    .filter((r) => r.trigger === forecast.boostedTrigger)
+    .sort((a, b) => seededScore(a.id, 1) - seededScore(b.id, 1));
+
+  // Remaining rituals prioritized by NOT appearing yesterday
+  const fresh = pool
+    .filter((r) => r.trigger !== forecast.boostedTrigger && !prevSet.has(r.id))
+    .sort((a, b) => seededScore(a.id, 2) - seededScore(b.id, 2));
+  const repeats = pool
+    .filter((r) => r.trigger !== forecast.boostedTrigger && prevSet.has(r.id))
+    .sort((a, b) => seededScore(a.id, 3) - seededScore(b.id, 3));
+
+  const picked: RitualTemplate[] = [];
+  const usedIds = new Set<string>();
+
+  const pushUnique = (r: RitualTemplate | undefined): void => {
+    if (!r || usedIds.has(r.id)) return;
+    usedIds.add(r.id);
+    picked.push(r);
+  };
+
+  // Guarantee at least 1-2 boosted forecast rituals so prep genuinely pays off!
+  if (boosted.length > 0) pushUnique(boosted[0]);
+  if (boosted.length > 1) {
+    pushUnique(boosted[1]);
+  } else if (boosted.length === 1) {
+    // Clone with a fresh afternoon twist if pool only had 1 of that trigger
+    picked.push({
+      ...boosted[0],
+      id: `${boosted[0].id}_encore`,
+      banner: `${boosted[0].banner} (PART 2)`,
+      subtitle: "Forecast hit twice today — time to cash in your build!",
+    });
+  }
+
+  for (const r of [...fresh, ...repeats]) {
+    if (picked.length >= 6) break;
+    pushUnique(r);
+  }
+
+  // Spread the 2 boosted rituals: 1 in Morning (slot 1), 1 in Afternoon (slot 4)
+  const arranged = [...picked];
+  if (arranged.length >= 5) {
+    const secondBoosted = arranged.splice(1, 1)[0];
+    arranged.splice(3, 0, secondBoosted);
+  }
+
+  // Morning: 9:00-10:00, 10:00-11:00, 11:00-12:00
+  // Afternoon: 1:00-2:00, 2:00-3:15 (Lunch Payoff takes 2:15 slot!), 3:15-4:30 (or Boss Showdown at 4:00!)
+  const timeSlots: [number, number][] = [
+    [540, 600],
+    [600, 660],
+    [660, 720],
+    [780, 845],
+    [845, 920],
+    [920, 1015],
+  ];
+
+  return arranged.slice(0, 6).map((tpl, i) => ({
+    ...tpl,
+    startMin: timeSlots[i][0],
+    endMin: timeSlots[i][1],
+  }));
+}

@@ -1,181 +1,120 @@
 import { describe, expect, it } from "vitest";
+import { buildDailySchedule, LIQUOR_STORE, pickForecast } from "../src/data/venues";
 import {
-  advanceAfterEod,
+  advanceToNextDay,
+  buyOfficeItem,
   buyTrait,
-  clockInMorning,
-  continueEndlessWallStreet,
+  chooseLunchOption,
   createNewGame,
-  formatClock,
-  pickLunchChoice,
-  relTier,
-  removeTrait,
-  reorderTrait,
-  rerollShop,
-  returnFromLunch,
-  startStage,
-  stepShift,
+  startMorningShift,
+  stepSimulation,
+  triggerHideInterrupt,
+  triggerPinInterrupt,
 } from "../src/engine/simulation";
 
-function runAutoPhase(state: ReturnType<typeof createNewGame>, maxSteps = 500): void {
-  const startPhase = state.phase;
-  for (let i = 0; i < maxSteps && state.phase === startPhase; i++) {
-    stepShift(state, 0.1);
+function fastForwardToPhase(state: ReturnType<typeof createNewGame>, target: string, maxSteps = 400): void {
+  state.speed = 4;
+  for (let i = 0; i < maxSteps; i++) {
+    if (state.phase === target || state.phase === "fired" || state.phase === "victory") break;
+    stepSimulation(state, 0.05);
   }
 }
 
-describe("3-Touchpoint Auto-Workday Simulation", () => {
-  it("formats 9:00 AM to 5:00 PM clock labels accurately", () => {
-    expect(formatClock(540)).toBe("9:00 AM");
-    expect(formatClock(720)).toBe("12:00 PM");
-    expect(formatClock(780)).toBe("1:00 PM");
-    expect(formatClock(1020)).toBe("5:00 PM");
+describe("Culture Fit v4 Auto-Sim Loop", () => {
+  it("upgrades owned traits Lv 1 -> Lv 2 -> Lv 3 when buying duplicates", () => {
+    const state = createNewGame(42);
+    state.cash = 300;
+    state.shopTraits = ["beer_cooler_hideout", "paid_to_poop", "credit_thief"];
+    expect(buyTrait(state, "beer_cooler_hideout")).toBe(true);
+    expect(state.equipped.find((e) => e.id === "beer_cooler_hideout")?.level).toBe(2);
+
+    state.shopTraits = ["beer_cooler_hideout"];
+    expect(buyTrait(state, "beer_cooler_hideout")).toBe(true);
+    expect(state.equipped.find((e) => e.id === "beer_cooler_hideout")?.level).toBe(3);
   });
 
-  it("plays a complete Stage 1 Liquor Store workday through all 3 touchpoints", () => {
-    const state = createNewGame("liquor_store", 42);
-    startStage(state, "liquor_store", false);
-    expect(state.phase).toBe("morning_briefing");
-    expect(state.day).toBe(1);
+  it("executes a real afternoon Lunch Payoff and completes Day 1 cleanly", () => {
+    const state = createNewGame(7);
+    expect(buyOfficeItem(state, "glitter_spreadsheet")).toBe(true);
+    expect(state.dayOutput).toBe(30);
 
-    // Morning prep: buy a trait if affordable & set agenda
-    const offer = state.shopOffers[0];
-    state.cash = 200;
-    expect(buyTrait(state, offer)).toBe(true);
-    expect(state.equipped).toContain(offer);
-    reorderTrait(state, 0, 1);
-    expect(rerollShop(state)).toBe(true);
+    startMorningShift(state);
+    fastForwardToPhase(state, "lunch");
+    expect(state.phase).toBe("lunch");
+    expect(state.currentLunch).toBeDefined();
 
-    // Touchpoint 1 -> Auto Morning Shift
-    state.agenda = "alliances";
-    clockInMorning(state);
-    expect(state.phase).toBe("morning_auto");
-    expect(state.currentRitualBanner).toContain("PRE-SHIFT HUDDLE");
+    const firstChoice = state.currentLunch!.choices[0];
+    expect(chooseLunchOption(state, firstChoice.id)).toBe(true);
+    expect(state.schedule[4].isLunchPayoff).toBe(true);
+    expect(state.schedule[4].banner).toBe(firstChoice.payoff.banner);
 
-    runAutoPhase(state);
-    // Automatically pauses at 12:00 PM Lunch Break!
-    expect(state.phase).toBe("lunch_break");
-    expect(state.clockMin).toBe(720);
-    expect(state.activeLunchEvent).not.toBeNull();
-    expect(state.daySummary.clashesTotal).toBeGreaterThan(0);
-
-    // Touchpoint 2 -> Pick Lunch choice & return for Afternoon Shift
-    const firstChoice = state.activeLunchEvent!.choices[0];
-    expect(pickLunchChoice(state, firstChoice.id)).toBe(true);
-    expect(state.lunchResolvedText).toBe(firstChoice.outcomeText);
-
-    returnFromLunch(state);
-    expect(state.phase).toBe("afternoon_auto");
-    expect(state.clockMin).toBe(780);
-
-    runAutoPhase(state);
-    // Automatically finishes at 5:00 PM EOD Report!
-    expect(state.phase).toBe("eod_report");
-    expect(state.clockMin).toBe(1020);
-    expect(state.daySummary.cashEarned).toBeGreaterThan(0);
-    expect(state.daySummary.ritualsSurvived.length).toBeGreaterThanOrEqual(4);
-
-    // Touchpoint 3 -> Advance to Day 2 Morning Briefing
-    advanceAfterEod(state);
-    expect(state.phase).toBe("morning_briefing");
-    expect(state.day).toBe(2);
+    fastForwardToPhase(state, "eod");
+    expect(state.phase).toBe("eod");
+    expect(state.lastSummary?.ritualsSurvived.some((r) => r.triggerBadge === "LUNCH PAYOFF")).toBe(true);
+    expect(state.lastSummary?.ritualsSurvived.length).toBeGreaterThanOrEqual(5);
   });
 
-  it("triggers Day 3 Rick's Back-Office Meltdown and transitions to Stage 2 Corporate Office", () => {
-    const state = createNewGame("liquor_store", 77);
-    startStage(state, "liquor_store", false);
-    state.day = 3;
-    state.equipped = ["hostile_takeover", "passive_cc", "color_spreadsheet", "credit_thief"];
-    state.credibility = 120;
-    state.undermineStacks = 8;
-    state.actors.darnell.rel = 60;
-    state.actors.vinnie.rel = 55;
-
-    clockInMorning(state);
-    runAutoPhase(state);
-    expect(state.phase).toBe("lunch_break");
-    pickLunchChoice(state, state.activeLunchEvent!.choices[0].id);
-    returnFromLunch(state);
-    runAutoPhase(state);
-
-    expect(state.phase).toBe("eod_report");
-    expect(state.daySummary.showdown).toBeDefined();
-    expect(state.daySummary.showdown!.title).toBe("Rick's Back-Office Meltdown");
-    expect(state.daySummary.showdown!.won).toBe(true);
-
-    advanceAfterEod(state);
-    expect(state.phase).toBe("stage_transition");
-
-    startStage(state, "corporate_office", true);
-    expect(state.stage).toBe("corporate_office");
-    expect(state.day).toBe(4);
-    expect(state.phase).toBe("morning_briefing");
-    expect(state.equipped.length).toBe(4);
-  });
-
-  it("runs Stage 2 Day 10 HR Tribal Council with live KEEP/FIRE votes and Day 12 Boardroom Coup Victory", () => {
-    const state = createNewGame("corporate_office", 99);
-    startStage(state, "corporate_office", false);
-    state.day = 10;
-    state.equipped = ["fake_empathy", "color_spreadsheet", "hostile_takeover", "passive_cc"];
-    state.credibility = 160;
-    state.undermineStacks = 10;
-    state.actors.benny.rel = 55;
-    state.actors.marcus.rel = 50;
-    state.actors.priya.rel = 45;
-    state.actors.tina.rel = 40;
-
-    clockInMorning(state);
-    runAutoPhase(state);
-    pickLunchChoice(state, state.activeLunchEvent!.choices[0].id);
-    returnFromLunch(state);
-    runAutoPhase(state);
-
-    expect(state.phase).toBe("eod_report");
-    expect(state.daySummary.showdown?.title).toBe("HR Tribal Council");
-    expect(state.daySummary.showdown?.votes?.length).toBeGreaterThanOrEqual(6);
-    expect(state.daySummary.showdown?.won).toBe(true);
-    expect(state.actors.benny.voteBadge).toBe("KEEP");
-
-    // Day 12 Boardroom Coup -> Victory -> Endless Climb
-    state.day = 12;
-    state.phase = "morning_briefing";
-    clockInMorning(state);
-    runAutoPhase(state);
-    pickLunchChoice(state, state.activeLunchEvent!.choices[0].id);
-    returnFromLunch(state);
-    runAutoPhase(state);
-
-    expect(state.daySummary.showdown?.title).toBe("The Boardroom Coup");
-    expect(state.daySummary.showdown?.won).toBe(true);
-
-    advanceAfterEod(state);
-    expect(state.phase).toBe("victory");
-
-    continueEndlessWallStreet(state);
-    expect(state.endless).toBe(true);
-    expect(state.day).toBe(13);
-    expect(state.phase).toBe("morning_briefing");
-  });
-
-  it("handles selling traits and firing at 100% heat safely", () => {
-    const state = createNewGame("liquor_store", 11);
-    startStage(state, "liquor_store", false);
-    const startCash = state.cash;
-    removeTrait(state, 1);
-    expect(state.equipped.length).toBe(1);
-    expect(state.cash).toBeGreaterThan(startCash);
-    // Cannot sell last trait
-    removeTrait(state, 0);
-    expect(state.equipped.length).toBe(1);
-
-    expect(relTier(40)).toBe("Ally");
-    expect(relTier(0)).toBe("Neutral");
-    expect(relTier(-20)).toBe("Suspicious");
-    expect(relTier(-50)).toBe("Vendetta");
-
-    state.phase = "eod_report";
-    state.heat = 100;
-    advanceAfterEod(state);
+  it("enforces real Write-Up and Get Fired fail state on 2/2 Write-Ups", () => {
+    const state = createNewGame(11);
+    state.equipped = []; // No traits -> will miss Quota!
+    state.writeUps = 1;
+    startMorningShift(state);
+    fastForwardToPhase(state, "lunch");
+    chooseLunchOption(state, state.currentLunch!.choices[0].id);
+    // Force low output so EOD misses Quota
+    state.dayOutput = 10;
+    state.dayQuota = 200;
+    fastForwardToPhase(state, "eod");
     expect(state.phase).toBe("fired");
+    expect(state.writeUps).toBe(2);
+    expect(state.firedReason).toContain("Write-Up 2/2");
+  });
+
+  it("supports live Shift Interrupts (Hide / Pin It) that fire bonus Trigger-Chains", () => {
+    const state = createNewGame(19);
+    state.equipped = [
+      { id: "paid_to_poop", level: 1 },
+      { id: "fake_empathy", level: 1 },
+    ];
+    state.heat = 40;
+    startMorningShift(state);
+
+    expect(triggerHideInterrupt(state)).toBe(true);
+    expect(state.interruptsLeft).toBe(1);
+    expect(state.heat).toBe(28);
+    expect(state.pendingChainSteps.length).toBeGreaterThanOrEqual(1);
+
+    expect(triggerPinInterrupt(state)).toBe(true);
+    expect(state.interruptsLeft).toBe(0);
+    expect(state.pendingChainSteps.some((p) => p.step.traitId === "fake_empathy")).toBe(true);
+  });
+
+  it("varies daily schedules between consecutive days and stages Day 3 Rick Meltdown into Stage 2", () => {
+    const f1 = pickForecast(LIQUOR_STORE, 1, 3);
+    const d1 = buildDailySchedule(LIQUOR_STORE, 1, f1, [], 3);
+    const f2 = pickForecast(LIQUOR_STORE, 2, 3);
+    const d2 = buildDailySchedule(LIQUOR_STORE, 2, f2, d1.map((r) => r.id), 3);
+
+    expect(d1.map((r) => r.id)).not.toEqual(d2.map((r) => r.id));
+    expect(d1.some((r) => r.trigger === f1.boostedTrigger)).toBe(true);
+
+    // Jump to Day 3 and verify live on-floor Boss Showdown + promotion to Stage 2
+    const state = createNewGame(5);
+    state.day = 3;
+    state.dayQuota = 150;
+    state.dayOutput = 130;
+    state.equipped = [{ id: "bus_thrower", level: 2 }];
+    startMorningShift(state);
+    fastForwardToPhase(state, "lunch");
+    chooseLunchOption(state, state.currentLunch!.choices[0].id);
+    expect(state.schedule[5].isBossShowdown).toBe(true);
+    fastForwardToPhase(state, "eod");
+    expect(state.phase).toBe("eod");
+    expect(state.lastSummary?.promotedToCorporate).toBe(true);
+
+    advanceToNextDay(state);
+    expect(state.day).toBe(4);
+    expect(state.stage).toBe("corporate_office");
+    expect(state.writeUps).toBe(0);
   });
 });

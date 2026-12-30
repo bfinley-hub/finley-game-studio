@@ -1,453 +1,356 @@
-export type PersonalityFamily = "bulldozer" | "manipulator" | "ghost" | "tryhard";
+export type PersonalityFamily = "ghost" | "sociopath" | "narc" | "chaos";
 
-export interface FamilyMeta {
+export type TriggerEventType =
+  | "RITUAL_HUDDLE"
+  | "RITUAL_MEETING"
+  | "RITUAL_BOSS_CHECK"
+  | "RITUAL_WORK_DUMP"
+  | "RITUAL_COWORKER_PRAISED"
+  | "RITUAL_COWORKER_SLACKING"
+  | "RITUAL_BREAKROOM"
+  | "RITUAL_AUDIT"
+  | "HEAT_SPIKE"
+  | "COWORKER_WRITTEN_UP"
+  | "LUNCH_PAYOFF"
+  | "BOSS_SHOWDOWN"
+  | "EOD_EVAL"
+  | "CHAIN_X2";
+
+export interface FamilyDef {
   id: PersonalityFamily;
   name: string;
-  short: string;
+  shortName: string;
+  icon: string;
   color: string;
-  bg: string;
-  beats: PersonalityFamily;
-  losesTo: PersonalityFamily;
   tagline: string;
 }
 
-export const FAMILIES: Record<PersonalityFamily, FamilyMeta> = {
-  bulldozer: {
-    id: "bulldozer",
-    name: "Bulldozer",
-    short: "BLD",
-    color: "#ef4444",
-    bg: "rgba(239, 68, 68, 0.18)",
-    beats: "tryhard",
-    losesTo: "manipulator",
-    tagline: "Steamrolls Try-Hards, gets played by Manipulators",
-  },
-  manipulator: {
-    id: "manipulator",
-    name: "Manipulator",
-    short: "MNP",
-    color: "#a855f7",
-    bg: "rgba(168, 85, 247, 0.18)",
-    beats: "bulldozer",
-    losesTo: "ghost",
-    tagline: "Wrecks Bulldozers, gets ignored by Ghosts",
-  },
+export const FAMILIES: Record<PersonalityFamily, FamilyDef> = {
   ghost: {
     id: "ghost",
-    name: "Ghost",
-    short: "GHO",
+    name: "Ghost / Slacker",
+    shortName: "GHOST",
+    icon: "👻",
     color: "#14b8a6",
-    bg: "rgba(20, 184, 166, 0.18)",
-    beats: "manipulator",
-    losesTo: "tryhard",
-    tagline: "Dodges Manipulators, gets exposed by Try-Hards",
+    tagline: "Hide in the cooler, bounce tasks, get paid to vanish",
   },
-  tryhard: {
-    id: "tryhard",
-    name: "Try-Hard",
-    short: "TRY",
+  sociopath: {
+    id: "sociopath",
+    name: "Corporate Sociopath",
+    shortName: "SOCIOPATH",
+    icon: "🦈",
+    color: "#ef4444",
+    tagline: "Steal credit, gaslight Heat onto rivals, profit from write-ups",
+  },
+  narc: {
+    id: "narc",
+    name: "Suck-Up / Narc",
+    shortName: "NARC",
+    icon: "📎",
     color: "#f59e0b",
-    bg: "rgba(245, 158, 11, 0.18)",
-    beats: "ghost",
-    losesTo: "bulldozer",
-    tagline: "Exposes Ghosts, gets steamrolled by Bulldozers",
+    tagline: "CC the boss, double-fire traits on audits, buy overtime saves",
+  },
+  chaos: {
+    id: "chaos",
+    name: "Office Chaos",
+    shortName: "CHAOS",
+    icon: "🔥",
+    color: "#a855f7",
+    tagline: "Spark rumors, snowball CHAIN x2+ combos, farm scapegoats",
   },
 };
-
-export const FAMILY_ORDER: PersonalityFamily[] = [
-  "bulldozer",
-  "manipulator",
-  "ghost",
-  "tryhard",
-];
-
-export function counterMultiplier(
-  attacker: PersonalityFamily,
-  defender: PersonalityFamily,
-): { mult: number; relation: "counter" | "blocked" | "neutral" } {
-  if (FAMILIES[attacker].beats === defender) {
-    return { mult: 1.45, relation: "counter" };
-  }
-  if (FAMILIES[attacker].losesTo === defender) {
-    return { mult: 0.72, relation: "blocked" };
-  }
-  return { mult: 1.0, relation: "neutral" };
-}
 
 export interface TraitDef {
   id: string;
   name: string;
   family: PersonalityFamily;
   cost: number;
-  power: number;
-  cashBonus: number;
-  allyBonus: number;
-  heatDelta: number;
-  undermineBonus: number;
-  blurb: string;
+  triggers: TriggerEventType[];
+  triggerLabel: string;
+  effectText: string;
   quip: string;
+  emits?: TriggerEventType;
 }
 
-export const TRAIT_CATALOG: TraitDef[] = [
-  // Bulldozer
+export interface EquippedTrait {
+  id: string;
+  level: 1 | 2 | 3;
+}
+
+export const LEVEL_MULT: Record<1 | 2 | 3, number> = {
+  1: 1,
+  2: 1.45,
+  3: 2.0,
+};
+
+export const TRAITS: TraitDef[] = [
+  // GHOST / SLACKER
   {
-    id: "micromanager",
-    name: "Micromanager",
-    family: "bulldozer",
-    cost: 45,
-    power: 14,
-    cashBonus: 12,
-    allyBonus: -2,
-    heatDelta: 3,
-    undermineBonus: 2,
-    blurb: "Hovers over shoulders with unsolicited 'quick tweaks'.",
-    quip: "Just checking in on that thing I asked 4 mins ago.",
+    id: "beer_cooler_hideout",
+    name: "Beer Cooler Hideout",
+    family: "ghost",
+    cost: 55,
+    triggers: ["RITUAL_BOSS_CHECK", "RITUAL_MEETING"],
+    triggerLabel: "ON BOSS CHECK / MEETING",
+    effectText: "Duck to Cooler/Breakroom: -8 Heat, +12 Out, +$12 → emits Breakroom",
+    quip: "Just checking the keg temp, boss!",
+    emits: "RITUAL_BREAKROOM",
   },
+  {
+    id: "weaponized_incompetence",
+    name: "Weaponized Incompetence",
+    family: "ghost",
+    cost: 65,
+    triggers: ["RITUAL_WORK_DUMP"],
+    triggerLabel: "ON WORK DUMP",
+    effectText: "Bounce task to coworker: +22 Out, -12 their mood → emits Slacking",
+    quip: "Ooh, you're just SO much better at Excel!",
+    emits: "RITUAL_COWORKER_SLACKING",
+  },
+  {
+    id: "fake_calendar_block",
+    name: "Fake Calendar Block",
+    family: "ghost",
+    cost: 60,
+    triggers: ["RITUAL_MEETING", "RITUAL_HUDDLE"],
+    triggerLabel: "ON MEETING / HUDDLE",
+    effectText: "Skip meeting penalty: +18 Out, -8 Heat",
+    quip: "Sorry, booked solid with 'Deep Focus'!",
+  },
+  {
+    id: "paid_to_poop",
+    name: "Paid to Poop",
+    family: "ghost",
+    cost: 55,
+    triggers: ["RITUAL_BREAKROOM"],
+    triggerLabel: "ON BREAKROOM / COOLER",
+    effectText: "+$22 Cash & +15 Out on company time",
+    quip: "Boss makes a dollar, I make a dime.",
+  },
+
+  // CORPORATE SOCIOPATH
   {
     id: "credit_thief",
     name: "Credit Thief",
-    family: "bulldozer",
-    cost: 60,
-    power: 17,
-    cashBonus: 28,
-    allyBonus: -6,
-    heatDelta: 6,
-    undermineBonus: 1,
-    blurb: "Repeats your idea louder and claims the raise.",
-    quip: "Great point—I actually pitched that last quarter.",
+    family: "sociopath",
+    cost: 75,
+    triggers: ["RITUAL_COWORKER_PRAISED"],
+    triggerLabel: "ON COWORKER PRAISED",
+    effectText: "Steal spotlight: +32 Out, +$25, +14 Heat → emits HEAT SPIKE",
+    quip: "Actually, I spearheaded that deck!",
+    emits: "HEAT_SPIKE",
   },
-  {
-    id: "loud_talker",
-    name: "Loud Talker",
-    family: "bulldozer",
-    cost: 40,
-    power: 13,
-    cashBonus: 10,
-    allyBonus: 0,
-    heatDelta: 2,
-    undermineBonus: 2,
-    blurb: "Wins hallway debates strictly by decibel level.",
-    quip: "LET'S TAKE THIS OFFLINE AT MAXIMUM VOLUME!",
-  },
-  {
-    id: "alpha_interruptor",
-    name: "Alpha Interruptor",
-    family: "bulldozer",
-    cost: 55,
-    power: 16,
-    cashBonus: 15,
-    allyBonus: -3,
-    heatDelta: 4,
-    undermineBonus: 4,
-    blurb: "Cuts off the boss mid-sentence to 'align stakeholders'.",
-    quip: "Yeah yeah, piggybacking off my own point—",
-  },
-  {
-    id: "hostile_takeover",
-    name: "Hostile Takeover",
-    family: "bulldozer",
-    cost: 80,
-    power: 22,
-    cashBonus: 24,
-    allyBonus: -4,
-    heatDelta: 5,
-    undermineBonus: 6,
-    blurb: "Turns a 5-min standup into a palace coup.",
-    quip: "I'm driving this meeting now. Sit down.",
-  },
-
-  // Manipulator
   {
     id: "gaslighter",
     name: "Gaslighter",
-    family: "manipulator",
-    cost: 55,
-    power: 16,
-    cashBonus: 16,
-    allyBonus: 1,
-    heatDelta: 3,
-    undermineBonus: 5,
-    blurb: "Convinces management the mistake was their idea.",
-    quip: "You literally approved this in Slack last Tuesday.",
-  },
-  {
-    id: "office_gossip",
-    name: "Office Gossip",
-    family: "manipulator",
-    cost: 40,
-    power: 13,
-    cashBonus: 12,
-    allyBonus: 6,
-    heatDelta: 2,
-    undermineBonus: 4,
-    blurb: "Trades breakroom tea for instant alliances.",
-    quip: "Don't tell anyone, but Rick's skimming the lotto.",
+    family: "sociopath",
+    cost: 80,
+    triggers: ["HEAT_SPIKE"],
+    triggerLabel: "ON HEAT SPIKE",
+    effectText: "Deflect -12 Heat onto lowest-favor coworker → THEY get written up!",
+    quip: "Pretty sure that was their shift, not mine.",
+    emits: "COWORKER_WRITTEN_UP",
   },
   {
     id: "fake_empathy",
     name: "Fake Empathy",
-    family: "manipulator",
-    cost: 45,
-    power: 14,
-    cashBonus: 10,
-    allyBonus: 9,
-    heatDelta: -2,
-    undermineBonus: 2,
-    blurb: "Nods warmly while plotting their desk takeover.",
-    quip: "Ugh, you work SO hard. Let me 'help' you.",
+    family: "sociopath",
+    cost: 70,
+    triggers: ["COWORKER_WRITTEN_UP"],
+    triggerLabel: "ON COWORKER WRITTEN UP",
+    effectText: "Play the grieving angel: +35 Out, -6 Heat, +$20",
+    quip: "Sending thoughts & synergy during this tough time.",
   },
   {
-    id: "guilt_tripper",
-    name: "Guilt Tripper",
-    family: "manipulator",
-    cost: 50,
-    power: 15,
-    cashBonus: 18,
-    allyBonus: 3,
-    heatDelta: 1,
-    undermineBonus: 4,
-    blurb: "Sighs audibly until someone else covers the shift.",
-    quip: "No, it's fine, I'll just skip lunch again...",
-  },
-  {
-    id: "passive_cc",
-    name: "Passive-Aggressive CC",
-    family: "manipulator",
-    cost: 75,
-    power: 21,
-    cashBonus: 22,
-    allyBonus: 2,
-    heatDelta: 3,
-    undermineBonus: 7,
-    blurb: "CCs the VP with 'Just bubbling this up! 😊'",
-    quip: "Per my last email (looping in leadership) 😊",
+    id: "bus_thrower",
+    name: "Bus Thrower",
+    family: "sociopath",
+    cost: 85,
+    triggers: ["RITUAL_AUDIT", "BOSS_SHOWDOWN"],
+    triggerLabel: "ON AUDIT / BOSS SHOWDOWN",
+    effectText: "Sacrifice rival favor: +45 Out, -15 Heat → emits Written Up",
+    quip: "I documented every mistake they made!",
+    emits: "COWORKER_WRITTEN_UP",
   },
 
-  // Ghost
+  // SUCK-UP / NARC
   {
-    id: "quiet_quitter",
-    name: "Quiet Quitter",
-    family: "ghost",
-    cost: 40,
-    power: 13,
-    cashBonus: 12,
-    allyBonus: 5,
-    heatDelta: -5,
-    undermineBonus: 1,
-    blurb: "Does the exact legal minimum with serene grace.",
-    quip: "That's outside my scope. Clocking out at 5:00.",
+    id: "cc_the_boss",
+    name: "CC The Boss",
+    family: "narc",
+    cost: 65,
+    triggers: ["RITUAL_COWORKER_SLACKING"],
+    triggerLabel: "ON COWORKER SLACKING",
+    effectText: "Snitch politely: +26 Out, +$15, -10 Ally mood",
+    quip: "Looping leadership in for visibility!",
   },
   {
-    id: "weaponized_incomp",
-    name: "Weaponized Incompetence",
-    family: "ghost",
-    cost: 50,
-    power: 15,
-    cashBonus: 14,
-    allyBonus: 2,
-    heatDelta: -4,
-    undermineBonus: 3,
-    blurb: "Botches the printer once; never asked again.",
-    quip: "Oh no, I broke the spreadsheet again! Haha!",
-  },
-  {
-    id: "bathroom_hider",
-    name: "Bathroom Hider",
-    family: "ghost",
-    cost: 45,
-    power: 14,
-    cashBonus: 15,
-    allyBonus: 1,
-    heatDelta: -6,
-    undermineBonus: 1,
-    blurb: "Gets paid $14/hr to scroll memes in stall #2.",
-    quip: "Boss makes a dollar, I make a dime...",
-  },
-  {
-    id: "bad_wifi",
-    name: '"Bad Wi-Fi"',
-    family: "ghost",
-    cost: 60,
-    power: 17,
-    cashBonus: 16,
-    allyBonus: 3,
-    heatDelta: -7,
-    undermineBonus: 3,
-    blurb: "Freezes face mid-sentence whenever assigned work.",
-    quip: "You're breaking up—kzzzt—circle back Monday!",
-  },
-  {
-    id: "calendar_blocker",
-    name: "Calendar Blocker",
-    family: "ghost",
-    cost: 75,
-    power: 20,
-    cashBonus: 20,
-    allyBonus: 4,
-    heatDelta: -8,
-    undermineBonus: 4,
-    blurb: "Books 6 hours of 'Deep Focus Sync' with nobody.",
-    quip: "Sorry, I'm double-booked in a Focus Block.",
-  },
-
-  // Try-Hard
-  {
-    id: "suck_up",
-    name: "Suck-Up",
-    family: "tryhard",
-    cost: 40,
-    power: 13,
-    cashBonus: 14,
-    allyBonus: 4,
-    heatDelta: -4,
-    undermineBonus: 1,
-    blurb: "Laughs way too hard at the boss's terrible jokes.",
-    quip: "HAHA! Classic Rick! Truly visionary leadership!",
-  },
-  {
-    id: "reply_all",
+    id: "reply_all_warrior",
     name: "Reply-All Warrior",
-    family: "tryhard",
-    cost: 50,
-    power: 15,
-    cashBonus: 16,
-    allyBonus: -1,
-    heatDelta: 1,
-    undermineBonus: 3,
-    blurb: "Replies 'Thanks!' to 200 people for visibility.",
-    quip: "Replying all to say: GREAT synergy everyone!",
-  },
-  {
-    id: "unpaid_overtime",
-    name: "Unpaid Overtime",
-    family: "tryhard",
-    cost: 55,
-    power: 17,
-    cashBonus: 22,
-    allyBonus: 2,
-    heatDelta: -3,
-    undermineBonus: 2,
-    blurb: "Sends a 10:42 PM email so everyone feels guilty.",
-    quip: "Just wrapping up a quick deck at 11 PM!",
+    family: "narc",
+    cost: 85,
+    triggers: ["RITUAL_AUDIT", "RITUAL_MEETING"],
+    triggerLabel: "ON AUDIT / MEETING",
+    effectText: "+12 Out & RE-TRIGGER your leftmost trait a second time!",
+    quip: "Replying all so everyone sees my hustle!",
   },
   {
     id: "policy_narc",
     name: "Policy Narc",
-    family: "tryhard",
+    family: "narc",
     cost: 60,
-    power: 18,
-    cashBonus: 16,
-    allyBonus: -2,
-    heatDelta: -2,
-    undermineBonus: 5,
-    blurb: "Cites Page 47 of the handbook to tank rivals.",
-    quip: "Actually, section 4.2 forbids cooler snacks.",
+    triggers: ["RITUAL_BREAKROOM", "RITUAL_HUDDLE"],
+    triggerLabel: "ON BREAKROOM / HUDDLE",
+    effectText: "+22 Out, +$20, +6 Heat (emits HEAT SPIKE if Heat ≥ 55)",
+    quip: "Handbook Section 4.2 forbids microwaved fish!",
   },
   {
-    id: "color_spreadsheet",
-    name: "Color-Coded Spreadsheet",
-    family: "tryhard",
+    id: "unpaid_overtime",
+    name: "Unpaid Overtime",
+    family: "narc",
+    cost: 70,
+    triggers: ["EOD_EVAL"],
+    triggerLabel: "ON EOD QUOTA CHECK",
+    effectText: "If short of Quota, spend $25 for emergency +38 Out",
+    quip: "I'll stay till midnight for the family!",
+  },
+
+  // OFFICE CHAOS
+  {
+    id: "water_cooler_rumor",
+    name: "Water Cooler Rumor",
+    family: "chaos",
+    cost: 65,
+    triggers: ["RITUAL_BREAKROOM"],
+    triggerLabel: "ON BREAKROOM / COOLER",
+    effectText: "Pit coworkers against each other: +20 Out → emits Slacking",
+    quip: "You didn't hear it from me, but...",
+    emits: "RITUAL_COWORKER_SLACKING",
+  },
+  {
+    id: "toxic_positivity",
+    name: "Toxic Positivity",
+    family: "chaos",
     cost: 75,
-    power: 21,
-    cashBonus: 25,
-    allyBonus: 5,
-    heatDelta: -4,
-    undermineBonus: 5,
-    blurb: "Dazzles executives with 14 conditional-format tabs.",
-    quip: "Look at my pivot table! Look at the gradients!",
+    triggers: ["CHAIN_X2"],
+    triggerLabel: "ON ANY CHAIN x2+",
+    effectText: "Snowball combos: +18 Out & -8 Heat!",
+    quip: "Love this chaotic energy for us!! ✨",
+  },
+  {
+    id: "passive_aggressive_smile",
+    name: "Passive-Aggressive Smile",
+    family: "chaos",
+    cost: 60,
+    triggers: ["HEAT_SPIKE"],
+    triggerLabel: "ON HEAT SPIKE",
+    effectText: "Per my last email: +$22 Cash & +12 Out",
+    quip: "Per my last email, hope this helps 🙂",
+  },
+  {
+    id: "scapegoat_magnet",
+    name: "Scapegoat Magnet",
+    family: "chaos",
+    cost: 80,
+    triggers: ["COWORKER_WRITTEN_UP"],
+    triggerLabel: "ON COWORKER WRITTEN UP",
+    effectText: "+$35 Cash & restore +1 Shift Interrupt!",
+    quip: "Better them than me! Next round's on me!",
   },
 ];
 
-export const TRAIT_BY_ID: Record<string, TraitDef> = Object.fromEntries(
-  TRAIT_CATALOG.map((t) => [t.id, t]),
+export const TRAIT_MAP: Record<string, TraitDef> = Object.fromEntries(
+  TRAITS.map((t) => [t.id, t]),
 );
 
-export interface SynergyBonus {
+export interface SynergyDef {
   id: string;
   name: string;
-  description: string;
-  badgeColor: string;
-  cashMult?: number;
-  credMult?: number;
-  heatDodgeChance?: number;
-  allyVoteBonus?: number;
-  allyCredHeal?: number;
-  bossPowerMult?: number;
-  wildcardCash?: number;
-  wildcardPowerMult?: number;
+  icon: string;
+  requirement: string;
+  bonusText: string;
+  check: (equipped: EquippedTrait[]) => boolean;
 }
 
-export function evaluateSynergies(equippedIds: string[]): SynergyBonus[] {
-  const counts: Record<PersonalityFamily, number> = {
-    bulldozer: 0,
-    manipulator: 0,
-    ghost: 0,
-    tryhard: 0,
-  };
-  for (const id of equippedIds) {
-    const t = TRAIT_BY_ID[id];
-    if (t) counts[t.family]++;
-  }
+export const SYNERGIES: SynergyDef[] = [
+  {
+    id: "corporate_sociopath",
+    name: "Corporate Sociopath",
+    icon: "🦈",
+    requirement: "2+ Sociopath traits",
+    bonusText: "+8 Out on every Heat Spike / Written Up step",
+    check: (eq) => eq.filter((t) => TRAIT_MAP[t.id]?.family === "sociopath").length >= 2,
+  },
+  {
+    id: "unfireable_slacker",
+    name: "Unfireable Slacker",
+    icon: "👻",
+    requirement: "2+ Ghost traits",
+    bonusText: "-4 Heat & +$6 whenever a Ghost trait fires",
+    check: (eq) => eq.filter((t) => TRAIT_MAP[t.id]?.family === "ghost").length >= 2,
+  },
+  {
+    id: "reply_all_menace",
+    name: "Reply-All Menace",
+    icon: "📎",
+    requirement: "2+ Narc traits",
+    bonusText: "+10 Out on every Audit or Meeting trigger",
+    check: (eq) => eq.filter((t) => TRAIT_MAP[t.id]?.family === "narc").length >= 2,
+  },
+  {
+    id: "chaos_agent",
+    name: "Chaos Agent",
+    icon: "🔥",
+    requirement: "2+ Chaos traits",
+    bonusText: "+12 Out & +$8 whenever you hit CHAIN x2+",
+    check: (eq) => eq.filter((t) => TRAIT_MAP[t.id]?.family === "chaos").length >= 2,
+  },
+  {
+    id: "toxic_positivity_syn",
+    name: "Culture Fit Unicorn",
+    icon: "🦄",
+    requirement: "3+ different families",
+    bonusText: "+6 Out & -3 Heat on every ritual",
+    check: (eq) => new Set(eq.map((t) => TRAIT_MAP[t.id]?.family).filter(Boolean)).size >= 3,
+  },
+];
 
-  const active: SynergyBonus[] = [];
-
-  if (counts.bulldozer >= 1 && counts.manipulator >= 1) {
-    active.push({
-      id: "corporate_sociopath",
-      name: "Corporate Sociopath",
-      description: "+35% Cash & Credibility from clashes",
-      badgeColor: "#f43f5e",
-      cashMult: 1.35,
-      credMult: 1.35,
-    });
-  }
-  if (counts.ghost >= 2) {
-    active.push({
-      id: "unfireable_slacker",
-      name: "Unfireable Slacker",
-      description: "40% chance to dodge HR Heat & Boss Suspicion",
-      badgeColor: "#14b8a6",
-      heatDodgeChance: 0.4,
-    });
-  }
-  if (counts.manipulator >= 1 && counts.tryhard >= 1) {
-    active.push({
-      id: "toxic_positivity",
-      name: "Toxic Positivity",
-      description: "Allies give 2x vote weight & +8 Credibility",
-      badgeColor: "#eab308",
-      allyVoteBonus: 1,
-      allyCredHeal: 8,
-    });
-  }
-  if (counts.bulldozer >= 2) {
-    active.push({
-      id: "main_character",
-      name: "Main Character Energy",
-      description: "+30% clash power in Milestone Showdowns",
-      badgeColor: "#ef4444",
-      bossPowerMult: 1.3,
-    });
-  }
-  if (
-    counts.bulldozer >= 1 &&
-    counts.manipulator >= 1 &&
-    counts.ghost >= 1 &&
-    counts.tryhard >= 1
-  ) {
-    active.push({
-      id: "hr_nightmare",
-      name: "HR's Worst Nightmare",
-      description: "Chaos wildcard: +$65 & +10% clash power every shift",
-      badgeColor: "#c084fc",
-      wildcardCash: 65,
-      wildcardPowerMult: 1.1,
-    });
-  }
-
-  return active;
+export function activeSynergies(equipped: EquippedTrait[]): SynergyDef[] {
+  return SYNERGIES.filter((s) => s.check(equipped));
 }
 
-export function starterLoadout(): string[] {
-  return ["office_gossip", "quiet_quitter"];
+export interface OfficeItemDef {
+  id: "donut_box" | "glitter_spreadsheet" | "fake_doctors_note";
+  name: string;
+  icon: string;
+  cost: number;
+  desc: string;
+}
+
+export const OFFICE_ITEMS: OfficeItemDef[] = [
+  {
+    id: "donut_box",
+    name: "Donut Box Bribe",
+    icon: "🍩",
+    cost: 45,
+    desc: "Immediately -25 Heat & +8 mood with all coworkers",
+  },
+  {
+    id: "glitter_spreadsheet",
+    name: "Glitter Spreadsheet",
+    icon: "📊",
+    cost: 50,
+    desc: "Start today with +30 Output already banked",
+  },
+  {
+    id: "fake_doctors_note",
+    name: "Fake Doctor's Note",
+    icon: "🩺",
+    cost: 40,
+    desc: "Auto-dodge the next Boss Check or Audit Heat hit (+10 Out)",
+  },
+];
+
+export function scaleVal(base: number, level: 1 | 2 | 3): number {
+  return Math.round(base * LEVEL_MULT[level]);
 }
