@@ -1,69 +1,86 @@
-let context: AudioContext | undefined;
+class SoundBank {
+  private ctx: AudioContext | null = null;
+  public muted = false;
 
-export function unlockAudio(): void {
-  try {
-    context ??= new AudioContext();
-    void context.resume();
-  } catch {
-    // Silent browser fallback
+  private ensureCtx(): AudioContext | null {
+    if (this.muted || typeof window === "undefined") return null;
+    if (!this.ctx) {
+      const Ctx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (Ctx) this.ctx = new Ctx();
+    }
+    if (this.ctx && this.ctx.state === "suspended") {
+      this.ctx.resume().catch(() => {});
+    }
+    return this.ctx;
+  }
+
+  private tone(
+    freq: number,
+    duration: number,
+    type: OscillatorType = "sine",
+    gainVal = 0.08,
+    delay = 0,
+  ): void {
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime + delay;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, now);
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.exponentialRampToValueAtTime(gainVal, now + 0.015);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + duration + 0.02);
+  }
+
+  pickup(): void {
+    this.tone(523, 0.09, "triangle", 0.09, 0);
+    this.tone(659, 0.12, "triangle", 0.09, 0.07);
+  }
+
+  objective(): void {
+    this.tone(440, 0.09, "triangle", 0.1, 0);
+    this.tone(554, 0.09, "triangle", 0.1, 0.08);
+    this.tone(659, 0.16, "triangle", 0.11, 0.16);
+  }
+
+  decoy(): void {
+    this.tone(740, 0.08, "sine", 0.08, 0);
+    this.tone(880, 0.12, "sine", 0.08, 0.08);
+  }
+
+  alert(): void {
+    this.tone(310, 0.11, "sawtooth", 0.07, 0);
+    this.tone(415, 0.16, "sawtooth", 0.08, 0.09);
+  }
+
+  bluffPass(): void {
+    this.tone(523, 0.09, "triangle", 0.1, 0);
+    this.tone(659, 0.09, "triangle", 0.1, 0.08);
+    this.tone(784, 0.18, "triangle", 0.1, 0.16);
+  }
+
+  bluffFail(): void {
+    this.tone(240, 0.14, "sawtooth", 0.09, 0);
+    this.tone(185, 0.24, "sawtooth", 0.1, 0.12);
+  }
+
+  fired(): void {
+    this.tone(260, 0.16, "sawtooth", 0.09, 0);
+    this.tone(220, 0.16, "sawtooth", 0.09, 0.16);
+    this.tone(165, 0.35, "sawtooth", 0.1, 0.32);
+  }
+
+  victory(): void {
+    const notes = [523, 659, 784, 1046];
+    notes.forEach((n, i) => this.tone(n, 0.18, "triangle", 0.1, i * 0.1));
   }
 }
 
-const tones = {
-  hit: [130, 175],
-  super: [520, 880],
-  resist: [165, 95],
-  alarm: [740, 480, 740],
-  win: [660, 880, 1320],
-  fired: [320, 240, 170, 115],
-  tap: [480],
-  interrupt: [440, 660],
-};
-
-export type SoundKind = keyof typeof tones;
-
-export function playSound(kind: SoundKind, muted: boolean): void {
-  if (muted) return;
-  const ctx = context;
-  if (!ctx) return;
-  tones[kind].forEach((hz, i) => {
-    const o = ctx.createOscillator();
-    const gain = ctx.createGain();
-    const duration = kind === "fired" ? 0.28 : 0.12;
-    const time = ctx.currentTime + i * duration * 0.72;
-    o.type = kind === "fired" ? "sawtooth" : kind === "alarm" ? "square" : "triangle";
-    o.frequency.setValueAtTime(hz, time);
-    o.frequency.exponentialRampToValueAtTime(
-      hz * (kind === "hit" ? 0.55 : kind === "fired" ? 0.72 : 1.04),
-      time + duration,
-    );
-    gain.gain.setValueAtTime(0.06, time);
-    gain.gain.exponentialRampToValueAtTime(0.0001, time + duration);
-    o.connect(gain).connect(ctx.destination);
-    o.start(time);
-    o.stop(time + duration);
-  });
-}
-
-// Escalating Balatro-style pentatonic chime for CHAIN x1, x2, x3, x4+
-const CHAIN_NOTES = [523.25, 659.25, 783.99, 1046.5, 1318.5, 1567.98];
-
-export function playChainChime(chainCount: number, muted: boolean): void {
-  if (muted) return;
-  const ctx = context;
-  if (!ctx) return;
-  const idx = Math.max(0, Math.min(CHAIN_NOTES.length - 1, chainCount - 1));
-  const hz = CHAIN_NOTES[idx];
-  const now = ctx.currentTime;
-
-  const o = ctx.createOscillator();
-  const gain = ctx.createGain();
-  o.type = chainCount >= 3 ? "triangle" : "sine";
-  o.frequency.setValueAtTime(hz, now);
-  o.frequency.exponentialRampToValueAtTime(hz * 1.12, now + 0.14);
-  gain.gain.setValueAtTime(0.075, now);
-  gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.16);
-  o.connect(gain).connect(ctx.destination);
-  o.start(now);
-  o.stop(now + 0.16);
-}
+export const sound = new SoundBank();

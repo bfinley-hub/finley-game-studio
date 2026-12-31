@@ -1,663 +1,551 @@
-import "@fontsource-variable/space-grotesk";
-import "@fontsource-variable/plus-jakarta-sans";
 import "./ui/style.css";
-
+import { DISC_META, PROP_META } from "./data/disc";
+import { LEVELS } from "./data/levels";
 import {
-  activeSynergies,
-  FAMILIES,
-  OFFICE_ITEMS,
-  SYNERGIES,
-  TRAIT_MAP,
-  type OfficeItemDef,
-} from "./data/traits";
-import {
-  advanceToNextDay,
-  buyOfficeItem,
-  buyTrait,
-  chooseLunchOption,
-  clearSave,
-  createNewGame,
-  currentVenue,
-  formatClock,
-  loadState,
-  milestoneForDay,
-  rerollShop,
-  saveState,
-  sellTrait,
-  startMorningShift,
-  stepSimulation,
-  triggerHideInterrupt,
-  triggerPinInterrupt,
-  type GameState,
-} from "./engine/simulation";
-import { playChainChime, playSound, unlockAudio } from "./ui/audio";
-import { renderVenueCanvas } from "./ui/venueRenderer";
+  activateLaptopWalk,
+  addToast,
+  allObjectivesDone,
+  answerBluffCheck,
+  closeBluffModal,
+  createGameState,
+  dropGossipDecoy,
+  performContextAction,
+  setTapTarget,
+  stepGame,
+} from "./engine/game";
+import type { GameState, PropKind } from "./types";
+import { sound } from "./ui/audio";
+import { StealthRenderer, type ThumbstickVisual } from "./ui/renderer";
 
 const hudEl = document.getElementById("hud") as HTMLElement;
-const canvasEl = document.getElementById("venue-canvas") as HTMLCanvasElement;
+const canvasEl = document.getElementById("game-canvas") as HTMLCanvasElement;
+const toastStackEl = document.getElementById("toast-stack") as HTMLElement;
+const objDrawerEl = document.getElementById("obj-drawer") as HTMLElement;
 const overlayEl = document.getElementById("overlay") as HTMLElement;
-const tickerEl = document.getElementById("ticker") as HTMLElement;
+const controlsBarEl = document.getElementById("controls-bar") as HTMLElement;
 
-let state: GameState = loadState();
-let lastRenderedPhase = "";
-let lastLogCount = -1;
-let logDrawerOpen = false;
+let state: GameState = createGameState(0, "title");
+const renderer = new StealthRenderer(canvasEl);
 
-// Build stable HUD DOM once (zero innerHTML thrashing so speed/interrupt clicks NEVER drop!)
-interface HudRefs {
-  venuePill: HTMLSpanElement;
-  clockSpan: HTMLSpanElement;
-  bannerSpan: HTMLSpanElement;
-  quotaWrap: HTMLDivElement;
-  quotaText: HTMLSpanElement;
-  quotaFill: HTMLDivElement;
-  heatPill: HTMLSpanElement;
-  writeUpPill: HTMLSpanElement;
-  cashPill: HTMLSpanElement;
-  hideBtn: HTMLButtonElement;
-  pinBtn: HTMLButtonElement;
-  speedBtns: Record<1 | 2 | 4, HTMLButtonElement>;
-  pauseBtn: HTMLButtonElement;
-  muteBtn: HTMLButtonElement;
+let showObjDrawer = false;
+let showHelpModal = false;
+let lastHudKey = "";
+let lastCtrlKey = "";
+let lastOverlayKey = "";
+
+const keys = new Set<string>();
+
+const thumbstick: ThumbstickVisual = {
+  active: false,
+  originX: 0,
+  originY: 0,
+  currX: 0,
+  currY: 0,
+};
+let activePointerId: number | null = null;
+let pointerDownClient = { x: 0, y: 0 };
+let pointerDragged = false;
+
+function startLevel(levelIndex: number): void {
+  const muted = state.soundMuted;
+  state = createGameState(levelIndex, "playing");
+  state.soundMuted = muted;
+  sound.muted = muted;
+  showObjDrawer = false;
+  showHelpModal = false;
+  renderer.resetCamera(state);
+  addToast(state, `${state.level.name} — Complete 3 objectives & escape!`, "info", 3.6);
+  forceSyncUi();
 }
 
-interface TickerRefs {
-  tag: HTMLSpanElement;
-  text: HTMLSpanElement;
-  toggleBtn: HTMLButtonElement;
-  drawer: HTMLDivElement;
+function forceSyncUi(): void {
+  lastHudKey = "";
+  lastCtrlKey = "";
+  lastOverlayKey = "";
+  syncUi();
 }
 
-function initHud(): HudRefs {
-  hudEl.innerHTML = `
-    <div class="hud-group">
-      <span class="hud-pill venue" id="h-venue"></span>
-      <div class="ritual-banner">
-        <span class="ritual-clock" id="h-clock">9:00 AM</span>
-        <span id="h-banner">MORNING BRIEFING</span>
-      </div>
-    </div>
-    <div class="hud-group">
-      <div class="quota-wrap" id="h-quota-wrap">
-        <span id="h-quota-text">OUT 0/90</span>
-        <div class="quota-bar"><div class="quota-fill" id="h-quota-fill"></div></div>
-      </div>
-      <span class="hud-pill heat-low" id="h-heat">HEAT 10%</span>
-      <span class="hud-pill writeups" id="h-writeups">📋 0/2</span>
-      <span class="hud-pill cash" id="h-cash">$75</span>
-    </div>
-    <div class="hud-controls">
-      <button class="ctrl-btn int-hide" id="btn-int-hide" title="Duck to Cooler/Breakroom (-12 Heat + Breakroom trigger)">🧊 Hide (2)</button>
-      <button class="ctrl-btn int-pin" id="btn-int-pin" title="Deflect Heat onto rival (-14 Heat + Written Up chain)">👉 Pin It (2)</button>
-      <button class="ctrl-btn active" id="btn-spd-1">1x</button>
-      <button class="ctrl-btn" id="btn-spd-2">2x</button>
-      <button class="ctrl-btn" id="btn-spd-4">4x</button>
-      <button class="ctrl-btn" id="btn-pause">⏸</button>
-      <button class="ctrl-btn" id="btn-mute">🔊</button>
-    </div>
-  `;
+// Keyboard input (Desktop)
+window.addEventListener("keydown", (e) => {
+  const code = e.code;
+  if (
+    code === "ArrowUp" ||
+    code === "ArrowDown" ||
+    code === "ArrowLeft" ||
+    code === "ArrowRight" ||
+    code === "Space"
+  ) {
+    e.preventDefault();
+  }
+  keys.add(code);
 
-  const refs: HudRefs = {
-    venuePill: hudEl.querySelector("#h-venue")!,
-    clockSpan: hudEl.querySelector("#h-clock")!,
-    bannerSpan: hudEl.querySelector("#h-banner")!,
-    quotaWrap: hudEl.querySelector("#h-quota-wrap")!,
-    quotaText: hudEl.querySelector("#h-quota-text")!,
-    quotaFill: hudEl.querySelector("#h-quota-fill")!,
-    heatPill: hudEl.querySelector("#h-heat")!,
-    writeUpPill: hudEl.querySelector("#h-writeups")!,
-    cashPill: hudEl.querySelector("#h-cash")!,
-    hideBtn: hudEl.querySelector("#btn-int-hide")!,
-    pinBtn: hudEl.querySelector("#btn-int-pin")!,
-    speedBtns: {
-      1: hudEl.querySelector("#btn-spd-1")!,
-      2: hudEl.querySelector("#btn-spd-2")!,
-      4: hudEl.querySelector("#btn-spd-4")!,
-    },
-    pauseBtn: hudEl.querySelector("#btn-pause")!,
-    muteBtn: hudEl.querySelector("#btn-mute")!,
-  };
-
-  refs.hideBtn.addEventListener("click", () => {
-    unlockAudio();
-    if (triggerHideInterrupt(state)) {
-      saveState(state);
-      updateHud();
+  if (state.phase === "playing" && !showHelpModal) {
+    if (code === "KeyE" || code === "Space") {
+      handleInteract();
+    } else if (code === "KeyQ") {
+      handleLaptopWalk();
+    } else if (code === "KeyF") {
+      handleDecoy();
     }
-  });
+  } else if (state.phase === "bluff" && state.bluff?.resolution && (code === "Space" || code === "Enter")) {
+    closeBluffModal(state);
+    forceSyncUi();
+  }
+});
 
-  refs.pinBtn.addEventListener("click", () => {
-    unlockAudio();
-    if (triggerPinInterrupt(state)) {
-      saveState(state);
-      updateHud();
+window.addEventListener("keyup", (e) => {
+  keys.delete(e.code);
+});
+
+window.addEventListener("resize", () => {
+  renderer.resize();
+});
+
+// Pointer / Touch input on Canvas (Tap-to-walk + Floating Virtual Thumbstick!)
+canvasEl.addEventListener("pointerdown", (e) => {
+  if (state.phase !== "playing" || showHelpModal) return;
+  if (activePointerId !== null) return;
+  activePointerId = e.pointerId;
+  canvasEl.setPointerCapture(e.pointerId);
+  pointerDownClient = { x: e.clientX, y: e.clientY };
+  pointerDragged = false;
+
+  const rect = canvasEl.getBoundingClientRect();
+  thumbstick.originX = e.clientX - rect.left;
+  thumbstick.originY = e.clientY - rect.top;
+  thumbstick.currX = thumbstick.originX;
+  thumbstick.currY = thumbstick.originY;
+});
+
+canvasEl.addEventListener("pointermove", (e) => {
+  if (e.pointerId !== activePointerId) return;
+  const dx = e.clientX - pointerDownClient.x;
+  const dy = e.clientY - pointerDownClient.y;
+  if (!pointerDragged && Math.hypot(dx, dy) > 14) {
+    pointerDragged = true;
+    thumbstick.active = true;
+  }
+  if (pointerDragged) {
+    const rect = canvasEl.getBoundingClientRect();
+    thumbstick.currX = e.clientX - rect.left;
+    thumbstick.currY = e.clientY - rect.top;
+  }
+});
+
+function endPointer(e: PointerEvent): void {
+  if (e.pointerId !== activePointerId) return;
+  if (!pointerDragged && state.phase === "playing" && !showHelpModal) {
+    const worldPt = renderer.screenToWorld(e.clientX, e.clientY);
+    // If tapping right on the nearest interactable, trigger it immediately!
+    const act = state.nearestAction;
+    if (act && Math.hypot(worldPt.x - act.x, worldPt.y - act.y) < 38) {
+      handleInteract();
+    } else {
+      setTapTarget(state, worldPt);
     }
-  });
-
-  ([1, 2, 4] as const).forEach((spd) => {
-    refs.speedBtns[spd].addEventListener("click", () => {
-      unlockAudio();
-      state.speed = spd;
-      state.paused = false;
-      updateHud();
-    });
-  });
-
-  refs.pauseBtn.addEventListener("click", () => {
-    unlockAudio();
-    state.paused = !state.paused;
-    updateHud();
-  });
-
-  refs.muteBtn.addEventListener("click", () => {
-    unlockAudio();
-    state.muted = !state.muted;
-    updateHud();
-  });
-
-  return refs;
+  }
+  activePointerId = null;
+  pointerDragged = false;
+  thumbstick.active = false;
 }
 
-function initTicker(): TickerRefs {
-  tickerEl.innerHTML = `
-    <div class="ticker-bar">
-      <div class="ticker-latest">
-        <span class="ticker-tag" id="t-tag">SHIFT</span>
-        <span id="t-text">Prep your Trigger-Chain build in the Morning Briefing.</span>
-      </div>
-      <button class="ctrl-btn" id="btn-log-toggle">Log (0) ▲</button>
-    </div>
-    <div class="log-drawer hidden" id="t-drawer"></div>
-  `;
+canvasEl.addEventListener("pointerup", endPointer);
+canvasEl.addEventListener("pointercancel", endPointer);
 
-  const refs: TickerRefs = {
-    tag: tickerEl.querySelector("#t-tag")!,
-    text: tickerEl.querySelector("#t-text")!,
-    toggleBtn: tickerEl.querySelector("#btn-log-toggle")!,
-    drawer: tickerEl.querySelector("#t-drawer")!,
-  };
-
-  refs.toggleBtn.addEventListener("click", () => {
-    logDrawerOpen = !logDrawerOpen;
-    refs.drawer.classList.toggle("hidden", !logDrawerOpen);
-    refs.toggleBtn.textContent = `Log (${state.shiftLog.length}) ${logDrawerOpen ? "▼" : "▲"}`;
-  });
-
-  return refs;
+function handleInteract(): void {
+  const ev = performContextAction(state);
+  if (ev.pickedUp) sound.pickup();
+  if (ev.objectiveDone) sound.objective();
+  if (ev.accompliceRecruited) sound.bluffPass();
+  if (ev.levelCleared) sound.victory();
+  forceSyncUi();
 }
 
-const hud = initHud();
-const ticker = initTicker();
-
-function updateHud(): void {
-  const venue = currentVenue(state);
-  const stageDay = state.day - venue.startDay + 1;
-  const stageTotal = venue.endDay - venue.startDay + 1;
-  hud.venuePill.textContent = `${venue.id === "liquor_store" ? "Slick Rick's" : "Apex Synergy"} · Day ${state.day} (${stageDay}/${stageTotal})`;
-  hud.clockSpan.textContent = formatClock(state.clockMin);
-  hud.bannerSpan.textContent = state.activeBanner;
-
-  const pct = Math.min(100, Math.round((state.dayOutput / Math.max(1, state.dayQuota)) * 100));
-  hud.quotaText.textContent = `OUT ${state.dayOutput}/${state.dayQuota}`;
-  hud.quotaFill.style.width = `${pct}%`;
-  hud.quotaWrap.classList.toggle("met", state.dayOutput >= state.dayQuota);
-
-  hud.heatPill.textContent = `${venue.id === "liquor_store" ? "SUSPICION" : "HR HEAT"} ${Math.round(state.heat)}%`;
-  hud.heatPill.className =
-    "hud-pill " + (state.heat >= 70 ? "heat-high" : state.heat >= 40 ? "heat-mid" : "heat-low");
-
-  hud.writeUpPill.textContent = `📋 ${state.writeUps}/2`;
-  hud.writeUpPill.className = "hud-pill writeups" + (state.writeUps >= 1 ? " danger" : "");
-  hud.cashPill.textContent = `$${state.cash}`;
-
-  const liveShift = state.phase === "auto_morning" || state.phase === "auto_afternoon";
-  const canInt = liveShift && state.interruptsLeft > 0;
-  hud.hideBtn.textContent = `🧊 Hide (${state.interruptsLeft})`;
-  hud.pinBtn.textContent = `👉 Pin It (${state.interruptsLeft})`;
-  hud.hideBtn.disabled = !canInt;
-  hud.pinBtn.disabled = !canInt;
-
-  ([1, 2, 4] as const).forEach((spd) => {
-    hud.speedBtns[spd].classList.toggle("active", !state.paused && state.speed === spd);
-  });
-  hud.pauseBtn.classList.toggle("active", state.paused);
-  hud.pauseBtn.textContent = state.paused ? "▶" : "⏸";
-  hud.muteBtn.textContent = state.muted ? "🔇" : "🔊";
-
-  // Update Shift Log strip & drawer only when log count changes
-  if (state.shiftLog.length !== lastLogCount) {
-    lastLogCount = state.shiftLog.length;
-    const latest = state.shiftLog[state.shiftLog.length - 1];
-    if (latest) {
-      ticker.tag.textContent = latest.tag;
-      ticker.tag.className = `ticker-tag ${latest.tone}`;
-      ticker.text.textContent = `[${latest.time}] ${latest.text}`;
-    }
-    ticker.toggleBtn.textContent = `Log (${state.shiftLog.length}) ${logDrawerOpen ? "▼" : "▲"}`;
-    ticker.drawer.innerHTML = [...state.shiftLog]
-      .reverse()
-      .map(
-        (entry) => `
-        <div class="log-row">
-          <span class="log-time">${entry.time}</span>
-          <span class="ticker-tag ${entry.tone}">${entry.tag}</span>
-          <span>${entry.text}</span>
-        </div>
-      `,
-      )
-      .join("");
+function handleLaptopWalk(): void {
+  if (activateLaptopWalk(state)) {
+    sound.pickup();
+    forceSyncUi();
   }
 }
 
-function renderMorningModal(): void {
-  const venue = currentVenue(state);
-  const activeSyns = new Set(activeSynergies(state.equipped).map((s) => s.id));
-  const milestone = milestoneForDay(state);
+function handleDecoy(): void {
+  if (dropGossipDecoy(state)) {
+    sound.decoy();
+    forceSyncUi();
+  }
+}
 
-  const slotsHtml = [0, 1, 2, 3]
-    .map((idx) => {
-      const eq = state.equipped[idx];
-      if (!eq) {
-        return `<div class="trait-card empty">Slot ${idx + 1} · Empty</div>`;
-      }
-      const def = TRAIT_MAP[eq.id];
-      const fam = FAMILIES[def.family];
-      const refund = Math.round(def.cost * 0.5 * eq.level);
-      return `
-        <div class="trait-card" style="border-color: ${fam.color}66">
-          <div class="trait-top">
-            <span class="trait-name">${fam.icon} ${def.name}</span>
-            <span class="lv-badge">Lv ${eq.level}</span>
-          </div>
-          <span class="trigger-pill">${def.triggerLabel}</span>
-          <div class="trait-effect">${def.effectText}</div>
-          <button class="btn btn-secondary btn-sm" data-sell="${eq.id}">Sell (+$${refund})</button>
-        </div>
-      `;
-    })
+function getMoveVector(): { x: number; y: number } {
+  let x = 0;
+  let y = 0;
+  if (keys.has("KeyW") || keys.has("ArrowUp")) y -= 1;
+  if (keys.has("KeyS") || keys.has("ArrowDown")) y += 1;
+  if (keys.has("KeyA") || keys.has("ArrowLeft")) x -= 1;
+  if (keys.has("KeyD") || keys.has("ArrowRight")) x += 1;
+
+  if (x === 0 && y === 0 && thumbstick.active) {
+    const dx = thumbstick.currX - thumbstick.originX;
+    const dy = thumbstick.currY - thumbstick.originY;
+    const d = Math.hypot(dx, dy);
+    if (d > 6) {
+      const mag = Math.min(1, d / 34);
+      x = (dx / d) * mag;
+      y = (dy / d) * mag;
+    }
+  }
+  return { x, y };
+}
+
+function renderHud(): void {
+  const done = state.completedObjectives.size;
+  const total = state.level.objectives.length;
+  const exp = Math.round(state.exposed);
+  const propsKey = `${state.player.props.coffee}-${state.player.props.forged_form}-${state.player.props.exec_memo}`;
+  const key = `${state.levelIndex}|${done}/${total}|${exp}|${propsKey}|${state.soundMuted}|${showObjDrawer}`;
+  if (key === lastHudKey) return;
+  lastHudKey = key;
+
+  const expColor = exp >= 70 ? "#ef4444" : exp >= 35 ? "#f59e0b" : "#22c55e";
+  const propChips = (["coffee", "forged_form", "exec_memo"] as PropKind[])
+    .filter((k) => state.player.props[k] > 0)
+    .map(
+      (k) =>
+        `<span class="prop-chip" title="${PROP_META[k].label}">${PROP_META[k].icon} ×${state.player.props[k]}</span>`,
+    )
     .join("");
 
-  const shopHtml = state.shopTraits
-    .map((tid) => {
-      const def = TRAIT_MAP[tid];
-      if (!def) return "";
-      const fam = FAMILIES[def.family];
-      const owned = state.equipped.find((e) => e.id === tid);
-      const isUpgrade = Boolean(owned && owned.level < 3);
-      const fullAndNew = !owned && state.equipped.length >= 4;
-      const canBuy = state.cash >= def.cost && !fullAndNew;
-      const btnLabel = isUpgrade
-        ? `⬆ Upgrade Lv ${owned!.level + 1} ($${def.cost})`
-        : fullAndNew
-          ? "Slots Full (Sell 1)"
-          : `Buy ($${def.cost})`;
-
-      return `
-        <div class="trait-card ${isUpgrade ? "upgrade-glow" : ""}">
-          <div class="trait-top">
-            <span class="trait-name">${fam.icon} ${def.name}</span>
-            <span style="color:${fam.color};font-weight:800;font-size:0.72rem">${fam.shortName}</span>
-          </div>
-          <span class="trigger-pill">${def.triggerLabel}</span>
-          <div class="trait-effect">${def.effectText}</div>
-          <button class="btn ${isUpgrade ? "btn-primary" : "btn-secondary"} btn-sm" data-buy="${tid}" ${canBuy ? "" : "disabled"}>
-            ${btnLabel}
-          </button>
+  hudEl.innerHTML = `
+    <div class="hud-left">
+      <div class="hud-level" title="${state.level.name}">${state.level.name}</div>
+      <button id="btn-objs" class="hud-pill ${done >= total ? "done" : ""}" type="button">
+        ${done >= total ? "✓ EXIT OPEN" : `★ ${done}/${total}`}
+      </button>
+    </div>
+    <div class="hud-center">
+      <div class="exposed-wrap">
+        <div class="exposed-top">
+          <span>Exposed</span>
+          <span style="color:${expColor}">${exp}%</span>
         </div>
-      `;
-    })
+        <div class="exposed-track">
+          <div class="exposed-fill" style="width:${exp}%;background:${expColor}"></div>
+        </div>
+      </div>
+    </div>
+    <div class="hud-right">
+      ${propChips}
+      <button id="btn-help" class="icon-btn" type="button" title="DiSC Guide">?</button>
+      <button id="btn-mute" class="icon-btn" type="button" title="Toggle Sound">${state.soundMuted ? "🔇" : "🔊"}</button>
+    </div>
+  `;
+
+  hudEl.querySelector("#btn-objs")?.addEventListener("click", () => {
+    showObjDrawer = !showObjDrawer;
+    forceSyncUi();
+  });
+  hudEl.querySelector("#btn-help")?.addEventListener("click", () => {
+    showHelpModal = !showHelpModal;
+    forceSyncUi();
+  });
+  hudEl.querySelector("#btn-mute")?.addEventListener("click", () => {
+    state.soundMuted = !state.soundMuted;
+    sound.muted = state.soundMuted;
+    forceSyncUi();
+  });
+
+  // Objective checklist drawer
+  objDrawerEl.classList.toggle("hidden", !showObjDrawer);
+  if (showObjDrawer) {
+    const exitUnlocked = allObjectivesDone(state);
+    objDrawerEl.innerHTML = `
+      <h3>Shift Objectives</h3>
+      <ul class="obj-list">
+        ${state.level.objectives
+          .map((o) => {
+            const isDone = state.completedObjectives.has(o.id);
+            return `<li class="${isDone ? "done" : ""}"><span>${isDone ? "✓" : "○"}</span><span>${o.title}</span></li>`;
+          })
+          .join("")}
+        <li class="${exitUnlocked ? "" : ""}" style="color:${exitUnlocked ? "#86efac" : "#94a3b8"}">
+          <span>${exitUnlocked ? "★" : "🔒"}</span>
+          <span>Escape via ${state.level.exit.label}</span>
+        </li>
+      </ul>
+    `;
+  }
+}
+
+function renderControls(): void {
+  const act = state.nearestAction;
+  const lapActive = Math.ceil(state.player.laptopWalkTimer);
+  const lapCd = Math.ceil(state.player.laptopWalkCooldown);
+  const decCd = Math.ceil(state.player.decoyCooldown);
+  const key = `${state.phase}|${act?.label ?? ""}|${lapActive}|${lapCd}|${decCd}`;
+  if (key === lastCtrlKey) return;
+  lastCtrlKey = key;
+
+  const actLabel = act ? act.label : "Interact / Hide";
+  const lapLabel = lapActive > 0 ? `Laptop (${lapActive}s)` : lapCd > 0 ? `Laptop (${lapCd}s)` : "Laptop Walk";
+  const decLabel = decCd > 0 ? `Gossip (${decCd}s)` : "Gossip Decoy";
+
+  controlsBarEl.innerHTML = `
+    <div class="ctrl-buttons">
+      <button id="ctrl-act" class="ctrl-btn primary ${act ? "ready" : ""}" type="button" ${!act ? "disabled" : ""}>
+        <span>${actLabel}</span>
+        <span class="ctrl-sub">E / Space / Tap</span>
+      </button>
+      <button id="ctrl-laptop" class="ctrl-btn ${lapActive > 0 ? "active" : ""}" type="button" ${lapCd > 0 || lapActive > 0 ? "disabled" : ""}>
+        <span>💻 ${lapLabel}</span>
+        <span class="ctrl-sub">Ignores [D] &amp; [I]</span>
+      </button>
+      <button id="ctrl-decoy" class="ctrl-btn" type="button" ${decCd > 0 ? "disabled" : ""}>
+        <span>🗣️ ${decLabel}</span>
+        <span class="ctrl-sub">Lures [I] 8s</span>
+      </button>
+    </div>
+    <div class="desktop-hint">WASD / Arrows · Tap or Drag Floor · E Act · Q Laptop · F Decoy</div>
+  `;
+
+  controlsBarEl.querySelector("#ctrl-act")?.addEventListener("click", handleInteract);
+  controlsBarEl.querySelector("#ctrl-laptop")?.addEventListener("click", handleLaptopWalk);
+  controlsBarEl.querySelector("#ctrl-decoy")?.addEventListener("click", handleDecoy);
+}
+
+function renderToasts(): void {
+  toastStackEl.innerHTML = state.toasts
+    .map((t) => `<div class="toast ${t.tone}">${t.text}</div>`)
     .join("");
+}
 
-  const itemsHtml = OFFICE_ITEMS.map((it) => {
-    const bought = state.itemsBoughtToday.includes(it.id);
-    const canBuy = !bought && state.cash >= it.cost;
-    return `
-      <div class="trait-card">
-        <div class="trait-top">
-          <span class="trait-name">${it.icon} ${it.name}</span>
-          <span style="color:#4ade80;font-weight:800">$${it.cost}</span>
+function renderOverlay(): void {
+  const bluffKey = state.bluff
+    ? `${state.bluff.npcId}|${state.bluff.resolution ? state.bluff.resolution.summary : "pending"}`
+    : "none";
+  const key = `${state.phase}|${state.levelIndex}|${bluffKey}|${showHelpModal}`;
+  if (key === lastOverlayKey) return;
+  lastOverlayKey = key;
+
+  if (showHelpModal) {
+    overlayEl.classList.remove("hidden");
+    overlayEl.innerHTML = `
+      <div class="modal-card">
+        <h2 class="modal-title">DiSC Field Guide</h2>
+        <p class="modal-sub">Every coworker's letter tells you how to beat their vision cone or bluff check:</p>
+        <div class="disc-grid">
+          ${(["D", "I", "S", "C"] as const)
+            .map(
+              (code) => `
+            <div class="disc-card ${code}">
+              <strong style="color:${DISC_META[code].color}">[${code}] ${DISC_META[code].name}</strong>
+              <span>${DISC_META[code].shortRule}</span>
+            </div>`,
+            )
+            .join("")}
         </div>
-        <div class="trait-effect">${it.desc}</div>
-        <button class="btn btn-secondary btn-sm" data-item="${it.id}" ${canBuy ? "" : "disabled"}>
-          ${bought ? "✓ Used Today" : `Buy ($${it.cost})`}
-        </button>
+        <p class="modal-sub"><strong>Controls:</strong> Desktop: WASD / Arrows + E/Space. Mobile: Tap anywhere to walk, or drag floor as a thumbstick, plus bottom action buttons.</p>
+        <button id="btn-close-help" class="btn-big" type="button">Back to the Floor</button>
       </div>
     `;
-  }).join("");
-
-  const synHtml = SYNERGIES.map(
-    (s) => `
-      <span class="syn-pill ${activeSyns.has(s.id) ? "active" : ""}" title="${s.bonusText}">
-        ${s.icon} ${s.name} (${s.requirement})
-      </span>
-    `,
-  ).join("");
-
-  overlayEl.innerHTML = `
-    <div class="modal">
-      <div class="modal-header">
-        <div>
-          <h2 class="modal-title">Day ${state.day} Morning Briefing · ${venue.name}</h2>
-          <p class="modal-sub">
-            Daily Quota: <strong style="color:#fde047">${state.dayQuota} Output</strong> ·
-            Write-Ups: <strong style="color:${state.writeUps ? "#f87171" : "#4ade80"}">${state.writeUps}/2</strong> ·
-            Cash: <strong style="color:#4ade80">$${state.cash}</strong>
-            ${milestone ? ` · <strong style="color:#c084fc">⚡ 3:20 PM SHOWDOWN: ${milestone.title}</strong>` : ""}
-          </p>
-        </div>
-        <button class="btn btn-secondary btn-sm" id="btn-reset-run">New Run</button>
-      </div>
-
-      <div class="forecast-box">
-        <div class="forecast-head">📡 TODAY'S FORECAST: ${state.forecast.headline}</div>
-        <div class="forecast-hint">${state.forecast.hint}</div>
-      </div>
-
-      <div class="section-label">
-        <span>Equipped Personality Build (${state.equipped.length}/4 Slots · Buy duplicates to Upgrade Lv 1→3)</span>
-      </div>
-      <div class="slots-grid">${slotsHtml}</div>
-      <div class="synergy-strip">${synHtml}</div>
-
-      <div class="section-label">
-        <span>Personality Trait Shop</span>
-        <button class="btn btn-secondary btn-sm" id="btn-reroll" ${state.cash >= state.rerollCost ? "" : "disabled"}>
-          🎲 Reroll ($${state.rerollCost})
-        </button>
-      </div>
-      <div class="shop-grid">${shopHtml}</div>
-
-      <div class="section-label"><span>1-Use Office Items (Today Only)</span></div>
-      <div class="shop-grid">${itemsHtml}</div>
-
-      <div class="modal-footer">
-        <span style="font-size:0.78rem;color:#94a3b8">
-          Tip: You get 2 Live Shift Interrupts (🧊 Hide / 👉 Pin It) during the 9–5 auto-shift!
-        </span>
-        <button class="btn btn-primary" id="btn-clock-in">Clock In (9:00 AM) →</button>
-      </div>
-    </div>
-  `;
-
-  overlayEl.querySelectorAll<HTMLButtonElement>("[data-buy]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      unlockAudio();
-      if (buyTrait(state, btn.dataset.buy!)) {
-        saveState(state);
-        renderMorningModal();
-        updateHud();
-      }
+    overlayEl.querySelector("#btn-close-help")?.addEventListener("click", () => {
+      showHelpModal = false;
+      forceSyncUi();
     });
-  });
-
-  overlayEl.querySelectorAll<HTMLButtonElement>("[data-sell]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      unlockAudio();
-      if (sellTrait(state, btn.dataset.sell!)) {
-        saveState(state);
-        renderMorningModal();
-        updateHud();
-      }
-    });
-  });
-
-  overlayEl.querySelectorAll<HTMLButtonElement>("[data-item]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      unlockAudio();
-      if (buyOfficeItem(state, btn.dataset.item as OfficeItemDef["id"])) {
-        saveState(state);
-        renderMorningModal();
-        updateHud();
-      }
-    });
-  });
-
-  overlayEl.querySelector("#btn-reroll")?.addEventListener("click", () => {
-    unlockAudio();
-    if (rerollShop(state)) {
-      saveState(state);
-      renderMorningModal();
-      updateHud();
-    }
-  });
-
-  overlayEl.querySelector("#btn-clock-in")?.addEventListener("click", () => {
-    unlockAudio();
-    startMorningShift(state);
-    saveState(state);
-    syncOverlay();
-    updateHud();
-  });
-
-  overlayEl.querySelector("#btn-reset-run")?.addEventListener("click", () => {
-    unlockAudio();
-    clearSave();
-    state = createNewGame();
-    lastLogCount = -1;
-    saveState(state);
-    renderMorningModal();
-    updateHud();
-  });
-}
-
-function renderLunchModal(): void {
-  const lunch = state.currentLunch;
-  if (!lunch) return;
-
-  const choicesHtml = lunch.choices
-    .map(
-      (c) => `
-      <button class="lunch-choice" data-lunch="${c.id}">
-        <span class="lunch-label">${c.label}</span>
-        <span class="lunch-imm">Now: ${c.immediatePreview}</span>
-        <span class="lunch-payoff">⚡ ${c.payoffPreview}</span>
-      </button>
-    `,
-    )
-    .join("");
-
-  overlayEl.innerHTML = `
-    <div class="modal" style="width:min(680px,100%)">
-      <div class="modal-header">
-        <div>
-          <h2 class="modal-title">🥪 ${lunch.title}</h2>
-          <p class="modal-sub">
-            Mid-Day Check: <strong style="color:#fde047">${state.dayOutput} / ${state.dayQuota} Output</strong> ·
-            Heat: <strong style="color:${state.heat >= 60 ? "#f87171" : "#93c5fd"}">${Math.round(state.heat)}%</strong>
-          </p>
-        </div>
-      </div>
-      <p style="font-size:0.9rem;line-height:1.45;color:#e2e8f0;margin:0 0 14px">${lunch.prompt}</p>
-      ${choicesHtml}
-    </div>
-  `;
-
-  overlayEl.querySelectorAll<HTMLButtonElement>("[data-lunch]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      unlockAudio();
-      if (chooseLunchOption(state, btn.dataset.lunch!)) {
-        saveState(state);
-        syncOverlay();
-        updateHud();
-      }
-    });
-  });
-}
-
-function renderEodModal(): void {
-  const s = state.lastSummary;
-  if (!s) return;
-
-  const ritualsHtml = s.ritualsSurvived
-    .map(
-      (r) => `
-      <div class="ritual-item">
-        <span><strong style="color:#e2e8f0">${r.banner}</strong> <span style="color:#94a3b8">(${r.triggerBadge})</span></span>
-        <span style="white-space:nowrap;font-weight:800;color:${r.chainCount >= 2 ? "#facc15" : "#4ade80"}">
-          ${r.chainCount >= 2 ? `⚡ CHAIN x${r.chainCount} · ` : ""}+${r.outputGained} Out
-        </span>
-      </div>
-    `,
-    )
-    .join("");
-
-  const totalPay = s.basePay + s.overachieverBonus + s.milestoneBonus;
-
-  overlayEl.innerHTML = `
-    <div class="modal" style="width:min(740px,100%)">
-      <div class="modal-header">
-        <div>
-          <h2 class="modal-title">
-            ${s.quotaMet ? "✅" : "⚠️"} Day ${s.day} EOD Report · ${s.quotaMet ? "QUOTA MET!" : "QUOTA MISSED (+1 WRITE-UP)"}
-          </h2>
-          <p class="modal-sub">
-            ${s.promotedToCorporate ? "🎉 PROMOTED TO STAGE 2: APEX SYNERGY CORP!" : "5:00 PM Clock-Out Summary"}
-          </p>
-        </div>
-      </div>
-
-      ${
-        s.milestoneHeadline
-          ? `<div class="forecast-box"><div class="forecast-head">🏆 SHOWDOWN: ${s.milestoneHeadline}</div></div>`
-          : ""
-      }
-
-      <div class="eod-grid">
-        <div class="stat-box">
-          <div class="stat-k">Output vs Quota</div>
-          <div class="stat-v" style="color:${s.quotaMet ? "#4ade80" : "#f87171"}">${s.output} / ${s.quota}</div>
-        </div>
-        <div class="stat-box">
-          <div class="stat-k">Cash Earned</div>
-          <div class="stat-v" style="color:#4ade80">+$${totalPay}</div>
-        </div>
-        <div class="stat-box">
-          <div class="stat-k">Best Chain</div>
-          <div class="stat-v" style="color:#fde047">${s.maxChain >= 2 ? `CHAIN x${s.maxChain}!` : `${s.maxChain}x`}</div>
-        </div>
-        <div class="stat-box">
-          <div class="stat-k">Write-Ups</div>
-          <div class="stat-v" style="color:${state.writeUps ? "#f87171" : "#93c5fd"}">${state.writeUps} / 2</div>
-        </div>
-      </div>
-
-      ${
-        s.lunchPayoffSummary
-          ? `<p style="font-size:0.82rem;color:#fde047;margin:0 0 10px">🥪 Afternoon Payoff: ${s.lunchPayoffSummary}</p>`
-          : ""
-      }
-
-      <div class="section-label"><span>All Rituals Survived Today (${s.ritualsSurvived.length})</span></div>
-      <div class="ritual-list">${ritualsHtml}</div>
-
-      <div class="modal-footer">
-        <span style="font-size:0.78rem;color:#94a3b8">
-          Base Pay: $${s.basePay} · Overachiever: +$${s.overachieverBonus}${s.milestoneBonus ? ` · Showdown: +$${s.milestoneBonus}` : ""}
-        </span>
-        <button class="btn btn-primary" id="btn-next-day">
-          ${s.promotedToCorporate ? "Start Stage 2: Corporate Office →" : `Advance to Day ${state.day + 1} →`}
-        </button>
-      </div>
-    </div>
-  `;
-
-  overlayEl.querySelector("#btn-next-day")?.addEventListener("click", () => {
-    unlockAudio();
-    advanceToNextDay(state);
-    saveState(state);
-    syncOverlay();
-    updateHud();
-  });
-}
-
-function renderEndModal(victory: boolean): void {
-  overlayEl.innerHTML = `
-    <div class="modal" style="width:min(580px,100%);text-align:center">
-      <h2 class="modal-title" style="font-size:1.55rem;color:${victory ? "#4ade80" : "#f87171"}">
-        ${victory ? "👑 BOARDROOM COUP COMPLETE!" : "📦 YOU'RE FIRED! (PINK SLIP)"}
-      </h2>
-      <p style="font-size:0.92rem;color:#e2e8f0;line-height:1.5;margin:10px 0 16px">
-        ${
-          victory
-            ? "You survived Slick Rick's Liquor Store, hijacked every corporate ritual at Apex Synergy Corp, and took VP Vance's corner office!"
-            : state.firedReason ?? "Two Write-Ups and HR deactivated your badge before 5:01 PM."
-        }
-      </p>
-      <div class="forecast-box" style="text-align:left">
-        <div class="forecast-head">📋 HR Exit File — Worst Workplace Sin</div>
-        <div class="forecast-hint">"${state.worstSin}"</div>
-      </div>
-      <div class="eod-grid" style="grid-template-columns:repeat(3,1fr)">
-        <div class="stat-box"><div class="stat-k">Days Reached</div><div class="stat-v">Day ${state.day}</div></div>
-        <div class="stat-box"><div class="stat-k">Highest Chain</div><div class="stat-v" style="color:#fde047">x${state.maxChainEver}</div></div>
-        <div class="stat-box"><div class="stat-k">Total Earned</div><div class="stat-v" style="color:#4ade80">$${state.totalCashEarned}</div></div>
-      </div>
-      <button class="btn btn-primary" id="btn-new-run" style="margin-top:8px">Start Fresh Run →</button>
-    </div>
-  `;
-
-  overlayEl.querySelector("#btn-new-run")?.addEventListener("click", () => {
-    unlockAudio();
-    clearSave();
-    state = createNewGame();
-    lastLogCount = -1;
-    saveState(state);
-    syncOverlay();
-    updateHud();
-  });
-}
-
-function syncOverlay(): void {
-  if (state.phase === lastRenderedPhase) return;
-  lastRenderedPhase = state.phase;
-
-  if (state.phase === "morning") {
-    overlayEl.classList.remove("hidden");
-    renderMorningModal();
-  } else if (state.phase === "lunch") {
-    overlayEl.classList.remove("hidden");
-    renderLunchModal();
-  } else if (state.phase === "eod") {
-    overlayEl.classList.remove("hidden");
-    renderEodModal();
-  } else if (state.phase === "fired") {
-    overlayEl.classList.remove("hidden");
-    renderEndModal(false);
-  } else if (state.phase === "victory") {
-    overlayEl.classList.remove("hidden");
-    renderEndModal(true);
-  } else {
-    overlayEl.classList.add("hidden");
-    overlayEl.innerHTML = "";
+    return;
   }
-}
 
-function flushAudio(): void {
-  while (state.audioQueue.length > 0) {
-    const sig = state.audioQueue.shift()!;
-    if (sig.kind === "chain") {
-      playChainChime(sig.chainCount ?? 1, state.muted);
-    } else {
-      playSound(sig.kind, state.muted);
-    }
+  if (state.phase === "title") {
+    overlayEl.classList.remove("hidden");
+    overlayEl.innerHTML = `
+      <div class="modal-card">
+        <div>
+          <h1 class="modal-title">Culture Fit: Imposter on the Floor</h1>
+          <p class="modal-sub">A 2D DiSC Social Stealth &amp; Bluffing game. Sneak past vision cones, complete 3 workplace sabotage jobs, bluff your way out of trouble, and escape before hitting 100% Exposed!</p>
+        </div>
+        <div class="disc-grid">
+          ${(["D", "I", "S", "C"] as const)
+            .map(
+              (code) => `
+            <div class="disc-card ${code}">
+              <strong style="color:${DISC_META[code].color}">[${code}] ${DISC_META[code].name}</strong>
+              <span>${DISC_META[code].shortRule}</span>
+            </div>`,
+            )
+            .join("")}
+        </div>
+        <div class="level-picks">
+          <button id="btn-play-0" class="btn-big good" type="button">Play Level 1: Slick Rick's Liquor Store</button>
+          <button id="btn-play-1" class="btn-ghost" type="button">Level 2: Apex Synergy Corp</button>
+          <button id="btn-play-2" class="btn-ghost" type="button">Level 3: The Executive Boardroom</button>
+        </div>
+      </div>
+    `;
+    overlayEl.querySelector("#btn-play-0")?.addEventListener("click", () => startLevel(0));
+    overlayEl.querySelector("#btn-play-1")?.addEventListener("click", () => startLevel(1));
+    overlayEl.querySelector("#btn-play-2")?.addEventListener("click", () => startLevel(2));
+    return;
   }
+
+  if (state.phase === "bluff" && state.bluff) {
+    const b = state.bluff;
+    const meta = DISC_META[b.npcDisc];
+    overlayEl.classList.remove("hidden");
+
+    const resHtml = b.resolution
+      ? `
+        <div class="bluff-result ${b.resolution.success ? "pass" : "fail"}">
+          <strong>${b.resolution.success ? "✓ BLUFF PASSED!" : "✕ BUSTED!"}</strong>
+          <div>${b.resolution.npcReply}</div>
+          <small style="color:#cbd5e1">${b.resolution.summary}</small>
+        </div>
+        <button id="btn-bluff-continue" class="btn-big ${b.resolution.success ? "good" : "danger"}" type="button">
+          ${state.exposed >= 100 ? "See Pink Slip →" : "Slip Away →"}
+        </button>
+      `
+      : `
+        <div class="bluff-choices">
+          ${b.choices
+            .map(
+              (c) => `
+            <button class="bluff-btn ${c.kind !== "disc" ? "special" : ""}" data-choice="${c.id}" type="button">
+              <span>${c.label}</span>
+              <span class="bluff-tag">${c.tag}</span>
+            </button>`,
+            )
+            .join("")}
+        </div>
+      `;
+
+    overlayEl.innerHTML = `
+      <div class="modal-card">
+        <div class="bluff-header">
+          <div class="bluff-badge" style="background:${meta.color}">${b.npcDisc}</div>
+          <div>
+            <h2 class="modal-title" style="font-size:1.2rem">${b.npcName} · ${b.npcRole}</h2>
+            <p class="modal-sub" style="font-size:0.78rem">[${b.npcDisc}] ${meta.name} — ${meta.counterTip}</p>
+          </div>
+        </div>
+        <p class="bluff-quote">${b.accusation}</p>
+        ${resHtml}
+      </div>
+    `;
+
+    overlayEl.querySelectorAll<HTMLButtonElement>("[data-choice]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const cid = btn.dataset.choice!;
+        const ev = answerBluffCheck(state, cid);
+        if (state.bluff?.resolution?.success) sound.bluffPass();
+        else if (ev.fired) sound.fired();
+        else sound.bluffFail();
+        forceSyncUi();
+      });
+    });
+
+    overlayEl.querySelector("#btn-bluff-continue")?.addEventListener("click", () => {
+      closeBluffModal(state);
+      forceSyncUi();
+    });
+    return;
+  }
+
+  if (state.phase === "fired") {
+    overlayEl.classList.remove("hidden");
+    overlayEl.innerHTML = `
+      <div class="modal-card">
+        <h2 class="modal-title" style="color:#f87171">PINK SLIP — FIRED!</h2>
+        <p class="modal-sub">${state.firedReason || "Security escorted you out with a cardboard box."}</p>
+        <div class="stats-row">
+          <div class="stat-box"><strong>${state.completedObjectives.size}/3</strong><span>Objectives</span></div>
+          <div class="stat-box"><strong>${state.stats.bluffsPassed}</strong><span>Bluffs Passed</span></div>
+          <div class="stat-box"><strong>${Math.round(state.stats.elapsedSec)}s</strong><span>Survived</span></div>
+        </div>
+        <button id="btn-retry" class="btn-big danger" type="button">Retry ${state.level.name}</button>
+        <button id="btn-menu" class="btn-ghost" type="button">Level Select</button>
+      </div>
+    `;
+    overlayEl.querySelector("#btn-retry")?.addEventListener("click", () => startLevel(state.levelIndex));
+    overlayEl.querySelector("#btn-menu")?.addEventListener("click", () => {
+      state.phase = "title";
+      forceSyncUi();
+    });
+    return;
+  }
+
+  if (state.phase === "level_clear") {
+    const nextLvl = LEVELS[state.levelIndex + 1];
+    overlayEl.classList.remove("hidden");
+    overlayEl.innerHTML = `
+      <div class="modal-card">
+        <h2 class="modal-title" style="color:#4ade80">PROMOTED! SHIFT CLEARED</h2>
+        <p class="modal-sub">You bluffed your way right out of <strong>${state.level.name}</strong> without getting fired.</p>
+        <div class="stats-row">
+          <div class="stat-box"><strong>${Math.round(state.exposed)}%</strong><span>Exposed</span></div>
+          <div class="stat-box"><strong>${state.stats.bluffsPassed}</strong><span>Bluffs Passed</span></div>
+          <div class="stat-box"><strong>${Math.round(state.stats.elapsedSec)}s</strong><span>Time</span></div>
+        </div>
+        <button id="btn-next" class="btn-big good" type="button">Next: ${nextLvl.name} →</button>
+        <button id="btn-replay" class="btn-ghost" type="button">Replay Level</button>
+      </div>
+    `;
+    overlayEl.querySelector("#btn-next")?.addEventListener("click", () => startLevel(state.levelIndex + 1));
+    overlayEl.querySelector("#btn-replay")?.addEventListener("click", () => startLevel(state.levelIndex));
+    return;
+  }
+
+  if (state.phase === "victory") {
+    overlayEl.classList.remove("hidden");
+    overlayEl.innerHTML = `
+      <div class="modal-card">
+        <h2 class="modal-title" style="color:#fde047">★ CHIEF IMPOSTER OFFICER!</h2>
+        <p class="modal-sub">From Slick Rick's Liquor Store all the way to VP Vance's Corner Chair — nobody ever checked your references.</p>
+        <div class="stats-row">
+          <div class="stat-box"><strong>${Math.round(state.exposed)}%</strong><span>Final Exposed</span></div>
+          <div class="stat-box"><strong>${state.stats.bluffsPassed}</strong><span>Bluffs Passed</span></div>
+          <div class="stat-box"><strong>${state.stats.accomplicesMade}</strong><span>Allies Made</span></div>
+        </div>
+        <button id="btn-restart" class="btn-big good" type="button">Play Again from Level 1</button>
+        <button id="btn-menu" class="btn-ghost" type="button">Level Select</button>
+      </div>
+    `;
+    overlayEl.querySelector("#btn-restart")?.addEventListener("click", () => startLevel(0));
+    overlayEl.querySelector("#btn-menu")?.addEventListener("click", () => {
+      state.phase = "title";
+      forceSyncUi();
+    });
+    return;
+  }
+
+  overlayEl.classList.add("hidden");
 }
 
+function syncUi(): void {
+  renderHud();
+  renderControls();
+  renderOverlay();
+  renderToasts();
+}
+
+// Expose tiny debug hook for automated Chrome verification
+(window as unknown as { __cultureFit?: unknown }).__cultureFit = {
+  getState: () => state,
+  startLevel,
+};
+
+// Main loop
 let lastTime = performance.now();
-function loop(now: number): void {
-  const dt = Math.min(0.05, (now - lastTime) / 1000);
+function frame(now: number): void {
+  const dt = Math.min(0.08, (now - lastTime) / 1000);
   lastTime = now;
 
-  stepSimulation(state, dt);
-  flushAudio();
-  syncOverlay();
-  updateHud();
-  renderVenueCanvas(canvasEl, state, now / 1000);
+  if (!showHelpModal) {
+    const ev = stepGame(state, dt, getMoveVector());
+    if (ev.bluffTriggered) sound.alert();
+    if (ev.levelCleared) sound.victory();
+  }
 
-  requestAnimationFrame(loop);
+  renderer.render(state, dt, thumbstick, now / 1000);
+  syncUi();
+  requestAnimationFrame(frame);
 }
 
-// Initial paint
-syncOverlay();
-updateHud();
-requestAnimationFrame(loop);
+forceSyncUi();
+requestAnimationFrame(frame);
