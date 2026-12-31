@@ -50,7 +50,8 @@ import type {
 } from "./types.ts";
 import { sfx } from "./ui/audio.ts";
 import { renderOverworld, screenToTile } from "./ui/overworldRenderer.ts";
-import { portraitStyle, speciesPortraitStyle } from "./ui/sprites.ts";
+import { BattleVfxEngine } from "./ui/battleVfx.ts";
+import { battleBackdropUrl, portraitStyle, speciesPortraitStyle, speciesSpriteUrl } from "./ui/sprites.ts";
 
 const SAVE_KEY = "culture_fit_rpg_v5";
 
@@ -112,6 +113,10 @@ class CultureFitRPG {
   private battle: BattleContext | null = null;
   private battleMenu: BattleSubMenu = "root";
   private animTarget: "none" | "enemy_hit" | "player_hit" | "wobble" = "none";
+  private lungeSide: "none" | "player" | "enemy" = "none";
+  private arenaShake = false;
+  private battleVfx = new BattleVfxEngine();
+  private pendingVfx: Array<() => void> = [];
   private evolutionNotice: { from: string; to: string; speciesId: string } | null = null;
 
   constructor(root: HTMLElement) {
@@ -540,6 +545,11 @@ class CultureFitRPG {
         const amt = Math.max(10, Math.round(atk.maxHp * 0.45));
         atk.hp = Math.min(atk.maxHp, atk.hp + amt);
         sfx.heal();
+        const healTarget = side === "player" ? "player" : "enemy";
+        this.pendingVfx.push(() => {
+          this.battleVfx.playDiscAttack("S", healTarget, 1);
+          this.battleVfx.spawnFloatingText(healTarget, `+${amt} HP`, "#4ade80", false);
+        });
         b.log.push(`${unitDisplayName(atk)} restored +${amt} Morale!`);
         return false;
       }
@@ -562,7 +572,23 @@ class CultureFitRPG {
 
       def.hp = Math.max(0, def.hp - res.damage);
       sfx.hit(res.effectiveness);
+      const hitSide = side === "player" ? "enemy" : "player";
       this.animTarget = side === "player" ? "enemy_hit" : "player_hit";
+      this.lungeSide = side;
+      if (res.effectiveness >= 2) this.arenaShake = true;
+      const dmgVal = res.damage;
+      const effVal = res.effectiveness;
+      const mType = move.type;
+      const isCrit = res.crit;
+      this.pendingVfx.push(() => {
+        this.battleVfx.playDiscAttack(mType, hitSide, effVal);
+        this.battleVfx.spawnFloatingText(hitSide, `-${dmgVal}`, effVal >= 2 ? "#fde047" : "#ffffff", effVal >= 2 || isCrit, 0);
+        if (effVal >= 2) {
+          this.battleVfx.spawnFloatingText(hitSide, "2× SUPER EFFECTIVE!", "#4ade80", true, 24);
+        } else if (effVal <= 0.5) {
+          this.battleVfx.spawnFloatingText(hitSide, "0.5× RESISTED", "#fca5a5", false, 22);
+        }
+      });
 
       let effMsg = "";
       if (res.effectiveness >= 2) effMsg = " It's SUPER EFFECTIVE (2×)!";
@@ -613,8 +639,10 @@ class CultureFitRPG {
     this.render();
     setTimeout(() => {
       this.animTarget = "none";
+      this.lungeSide = "none";
+      this.arenaShake = false;
       if (this.screen === "battle") this.render();
-    }, 300);
+    }, 420);
   }
 
   private handleEnemyFainted(): void {
@@ -790,6 +818,7 @@ class CultureFitRPG {
       this.battleMenu = "busy";
       this.animTarget = "wobble";
       sfx.wobble();
+      this.pendingVfx.push(() => this.battleVfx.playRecruitThrow(true));
       b.log.push(`You threw a ${ITEMS[itemId].name} at ${unitDisplayName(eUnit)}... wobble... wobble...`);
       this.render();
 
@@ -883,7 +912,7 @@ class CultureFitRPG {
   private renderTitle(): void {
     const existing = this.loadSave();
     this.root.innerHTML = `
-      <div class="screen-full">
+      <div class="screen-full screen-title" style="background-image:linear-gradient(180deg, rgba(11,16,32,0.38) 0%, rgba(11,16,32,0.82) 100%), url('./bg/title-hero.jpg')">
         <div class="title-card">
           <div class="title-badge">CLASSIC CORPORATE DiSC RPG</div>
           <h1 class="title-logo">CULTURE FIT</h1>
@@ -1759,7 +1788,8 @@ class CultureFitRPG {
           </div>
         </header>
 
-        <main class="battle-arena">
+        <main class="battle-arena ${this.arenaShake ? "anim-shake" : ""}" style="background-image:url('${battleBackdropUrl(b)}')">
+          <canvas class="battle-vfx-canvas" id="battle-vfx-canvas"></canvas>
           <div class="combatant-row enemy">
             <div class="stat-plate">
               <div class="plate-head">
@@ -1777,7 +1807,7 @@ class CultureFitRPG {
               ${dots(b.enemyTeam)}
             </div>
             <div class="sprite-stage">
-              <div class="portrait portrait-lg ${this.animTarget === "enemy_hit" ? "anim-hit" : this.animTarget === "wobble" ? "anim-wobble" : ""}" style="${speciesPortraitStyle(eUnit.speciesId)}"></div>
+              <img class="battle-sprite enemy-sprite ${this.animTarget === "enemy_hit" ? "anim-hit" : this.animTarget === "wobble" ? "anim-wobble" : this.lungeSide === "enemy" ? "anim-lunge-enemy" : ""}" src="${speciesSpriteUrl(eUnit.speciesId)}" alt="${unitDisplayName(eUnit)}" />
               <div class="sprite-pad"></div>
             </div>
           </div>
@@ -1800,7 +1830,7 @@ class CultureFitRPG {
               ${dots(s.party)}
             </div>
             <div class="sprite-stage">
-              <div class="portrait portrait-lg ${this.animTarget === "player_hit" ? "anim-hit" : ""}" style="${speciesPortraitStyle(pUnit.speciesId)}"></div>
+              <img class="battle-sprite player-sprite ${this.animTarget === "player_hit" ? "anim-hit" : this.lungeSide === "player" ? "anim-lunge-player" : ""}" src="${speciesSpriteUrl(pUnit.speciesId)}" alt="${unitDisplayName(pUnit)}" />
               <div class="sprite-pad"></div>
             </div>
           </div>
@@ -1818,6 +1848,13 @@ class CultureFitRPG {
 
     const logEl = this.root.querySelector("#battle-log");
     if (logEl) logEl.scrollTop = logEl.scrollHeight;
+
+    const vfxCanvas = this.root.querySelector<HTMLCanvasElement>("#battle-vfx-canvas");
+    this.battleVfx.attach(vfxCanvas);
+    if (this.pendingVfx.length > 0) {
+      const queue = this.pendingVfx.splice(0);
+      for (const fn of queue) fn();
+    }
 
     this.root.querySelector("#btn-evo-ok")?.addEventListener("click", () => {
       sfx.blip();
