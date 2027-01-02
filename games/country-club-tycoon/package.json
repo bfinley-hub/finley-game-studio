@@ -1,0 +1,19 @@
+{
+  "name": "country-club-tycoon",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Country Club Tycoon — grow a 1-bay driving range into a 5-star Major-hosting championship country club",
+  "scripts": {
+    "dev": "vite",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.3",
+    "vite": "^6.1.0",
+    "vitest": "^3.0.5"
+  }
+}
