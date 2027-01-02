@@ -1,3 +1,11 @@
+import { levels, type Race } from "../engine/race";
+import {
+  accessories,
+  openLevel,
+  unlocked,
+  type Save,
+  type Accessory,
+} from "../engine/save";
 import { styles, GAME_TITLE, type UnicornStyleId } from "../data/config";
 import { unicorn } from "../render/unicorn";
 import { gradient, shine, path } from "../render/art";
@@ -97,9 +105,84 @@ export function previews(select: (id: UnicornStyleId) => void) {
     c.scale(1.77, 1.77);
     return { c, id };
   });
-  return (t: number) =>
+  return (t: number, accessory: Accessory) =>
     cards.forEach(({ c, id }, i) => {
       c.clearRect(-160, -180, 290, 210);
-      unicorn(c, styles[id], t + i, "prance", false);
+      unicorn(c, styles[id], t + i, "prance", false, accessory);
     });
+}
+
+export function choices(
+  s: Save,
+  play: (id: number) => void,
+  refresh: () => void,
+) {
+  const races = get("levels"),
+    closet = get("closet");
+  races.replaceChildren();
+  closet.replaceChildren();
+  for (const level of levels) {
+    const b = document.createElement("button");
+    b.dataset.testid = "level-" + level.id;
+    b.disabled = !openLevel(s, level.id);
+    const best = s.records[s.mode][level.id];
+    const stars = best?.stars ?? 0;
+    b.innerHTML = `<span>${b.disabled ? "🔒" : level.icon} Race ${level.id}</span><small>${level.name}</small><b>${"★".repeat(stars)}${"☆".repeat(3 - stars)} ${best ? ["", "🥇", "🥈", "🥉"][best.place] : ""}</b>`;
+    b.onclick = () => play(level.id);
+    races.append(b);
+  }
+  for (const a of accessories) {
+    const b = document.createElement("button");
+    b.dataset.testid = "cosmetic-" + a.id;
+    b.disabled = !unlocked(s, a.id);
+    b.ariaPressed = String(s.accessory === a.id);
+    b.innerHTML = `<span>${a.icon} ${a.name}</span>${b.disabled ? "<small>🧚 " + s.totalFairiesCaught + " / " + a.cost + "</small>" : ""}`;
+    b.onclick = () => {
+      s.accessory = a.id;
+      refresh();
+    };
+    closet.append(b);
+  }
+}
+export function podium(
+  race: Race,
+  accessory: Accessory,
+  play: (id: number) => void,
+  home: () => void,
+) {
+  const result = race.result!,
+    id = race.level.id;
+  const panel = get("result");
+  panel.innerHTML = `<div class="podium" data-testid="podium"><div>Race ${id} Complete!</div>
+ <strong>${["", "1ST PLACE! 🏆", "2ND PLACE! 🥈", "3RD PLACE! 🥉"][result.place]}</strong>
+ <div class="medals">${"★".repeat(result.stars)}${"☆".repeat(3 - result.stars)}</div>
+ <div class="stand"></div>
+ <button class="play" data-testid="next-race" id="next">${id === 4 ? "PLAY ENDLESS" : "NEXT RACE"} ▶</button>
+ <section><button id="replay" data-testid="replay">REPLAY</button><button id="back" data-testid="levels">Levels</button></section></div>`;
+  const order = race.rivals.map((o) => o.id);
+  order.splice(result.place - 1, 0, race.player);
+  for (const i of [1, 0, 2]) {
+    const step = document.createElement("div");
+    step.textContent =
+      i + 1 + " " + (order[i] === race.player ? "YOU" : styles[order[i]].name);
+    step.style.background = styles[order[i]].shade;
+    const horse = document.createElement("canvas");
+    horse.width = 240;
+    horse.height = 175;
+    const ctx = horse.getContext("2d")!;
+    ctx.translate(136, 171);
+    unicorn(
+      ctx,
+      styles[order[i]],
+      0.3,
+      "prance",
+      false,
+      order[i] === race.player ? accessory : "none",
+    );
+    step.append(horse);
+    panel.querySelector(".stand")!.append(step);
+  }
+  get("next").onclick = () => play(id === 4 ? 0 : id + 1);
+  get("replay").onclick = () => play(id);
+  get("back").onclick = home;
 }

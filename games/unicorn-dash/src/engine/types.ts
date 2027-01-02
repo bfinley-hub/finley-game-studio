@@ -20,16 +20,27 @@ export interface World {
   multiplier: number;
 }
 export type Cue =
-  "jump" | "wings" | "dash" | "star" | "fairy" | "rescue" | "wish" | "dolphin";
+  | "jump"
+  | "wings"
+  | "dash"
+  | "star"
+  | "fairy"
+  | "rescue"
+  | "wish"
+  | "dolphin"
+  | "finish"
+  | "biome"
+  | "super";
 export interface Effect extends Point {
   kind: Cue;
-  label?: string;
-  multiplier?: number;
+  points?: number;
 }
 export interface Run extends Point {
   mode: Mode;
   world: World;
-  phase: "playing" | "between" | "summary";
+  phase: "playing" | "between" | "summary" | "paused" | "finished";
+  elapsed: number;
+  race?: import("./race").Race;
   wishes: number[];
   events: Effect[];
   speed: number;
@@ -51,6 +62,7 @@ export interface Run extends Point {
   bonus: number;
   stars: number;
   fairies: number;
+  combo: { points: number; chain: number; until: number; superUntil: number };
   starCombo: number;
   fairyCombo: number;
   starTime: number;

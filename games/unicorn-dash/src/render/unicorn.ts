@@ -6,6 +6,7 @@ export function unicorn(
   t: number,
   pose: "prance" | "run" | "fly" | "dash",
   wings: boolean,
+  accessory?: import("../engine/save").Accessory,
 ) {
   c.save();
   c.lineJoin = c.lineCap = "round";
@@ -190,6 +191,35 @@ export function unicorn(
       1.6,
     );
     oval(c, 34, -118, 3, 4, "#ff368c");
+  }
+  if (accessory === "party") {
+    draw(
+      "M7 -110L12 -157L47 -116Z",
+      gradient(c, -154, -110, "#ffdc51", "#ff49bb", "#873cff"),
+    );
+    oval(c, 12, -155, 7, 7, "#fff64a");
+    path(c, "M10 -125L33 -131M12 -140L22 -143", "transparent", "#fff", 4);
+  } else if (accessory === "shades") {
+    draw(
+      "M27 -97H79L73 -80Q51 -66 40 -84Z",
+      gradient(c, -96, -77, "#25faff", "#5622b3", "#ff3da0"),
+      4,
+    );
+    path(
+      c,
+      "M29 -92L10 -99M52 -93L45 -84M63 -93L55 -81",
+      "transparent",
+      "white",
+      3,
+    );
+  } else if (accessory === "space") {
+    oval(c, 48, -90, 56, 53, "#59edff47");
+    c.strokeStyle = "#c0ffff";
+    c.lineWidth = 5;
+    c.stroke();
+    path(c, "M80 -121Q94 -113 94 -95", "transparent", "white", 6);
+    oval(c, 2, -79, 13, 16, "#566ad9");
+    oval(c, 2, -79, 8, 10, "#9ff");
   }
   shine(c, 24, -103, 9, horn);
   shine(c, -19, -86, 6);

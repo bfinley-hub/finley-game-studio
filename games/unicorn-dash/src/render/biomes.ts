@@ -1,5 +1,5 @@
-import { rainbow, type Mode } from "../data/config";
-import { biomeAt } from "../engine/biomes";
+import { rainbow } from "../data/config";
+
 import { type C, oval, gradient, path, shine } from "./art";
 import { Sky, crystal } from "./sky";
 import { softGlow as glow } from "./softglow";
@@ -353,14 +353,33 @@ export class BiomeSky {
         puff(c,x,h*(.12+rand(k+140)*.43),(u/1100)*(.55+rand(k+20)*.65),"#fff5ff70");
       });
     }
-    else spaceSky(c,w,h,t,d);
+    else {
+      spaceSky(c,w,h,t,d);
+      if(index===3){
+        const u=Math.min(h,w);
+        c.fillStyle=gradient(c,0,h,"#ff24764d","#ff60ed66","#2f0094aa");
+        c.fillRect(0,0,w,h);
+        each(w,u*.8,d*.08-u*.52,(x,k)=>{
+          const y=h*(.25+rand(k+3)*.28);
+          glow(c,x,y,u*.5,"#ff40cfcc");
+          for(let i=0;i<3;i++){
+            const phase=(t*.25+i/3)%1;
+            c.save();c.globalAlpha=1-phase;
+            c.beginPath();c.arc(x,y,u*(.09+phase*.32),0,Math.PI*2);
+            c.strokeStyle=i%2?"#fffb99":"#77fff7";c.lineWidth=4;c.stroke();c.restore();
+          }
+          planet(c,x,y,u*.092,["#fffdee","#ffa4ea","#8b3ecb"],"#80ffff");
+          for(let j=0;j<10;j++)sprinkle(c,x+u*(rand(j)*.11-.055),y+u*(rand(j+1)*.09-.045),u*.018,j,rainbow[j%6]);
+        });
+      }
+    }
   }
-  render(c:C,w:number,h:number,t:number,d:number,menu:boolean,mode:Mode,multiplier=1) {
+  render(c:C,w:number,h:number,t:number,d:number,menu:boolean,weights:number[],multiplier=1) {
     if(this.animation===undefined)this.animation=t;
     else this.animation+=Math.max(0,t-this.previous)*(menu?1:multiplier);
     this.previous=t;
     t=this.animation;
-    const weights=biomeAt(menu?0:d,mode).weights;
+
     const active=weights.map((a,i)=>({a,i})).filter(v=>v.a>0);
     const first=active[0];
     this.draw(first.i,c,w,h,t,d);

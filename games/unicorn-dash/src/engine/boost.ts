@@ -1,10 +1,11 @@
 import { modes, type Mode } from "../data/config";
 import type { Run } from "./types";
 
-export const boosts: Record<Mode, { step: number; max: number; cap: number }> = {
-  "little-kid": { step: 0.25, max: 5, cap: modes["little-kid"].speed * 5 },
-  classic: { step: 0.25, max: 6, cap: modes.classic.speed * 6 },
-};
+export const boosts: Record<Mode, { step: number; max: number; cap: number }> =
+  {
+    "little-kid": { step: 0.2, max: 5, cap: modes["little-kid"].speed * 5 },
+    classic: { step: 0.25, max: 6, cap: modes.classic.speed * 6 },
+  };
 
 export function safeMultiplier(mode: Mode, value: number) {
   if (!Number.isFinite(value)) return 1;
@@ -32,7 +33,11 @@ export function smashBoost(r: Run) {
   const before = jumpPace(r.mode, r.speedMultiplier);
   r.speedMultiplier = Math.min(
     b.max,
-    Math.round((safeMultiplier(r.mode, r.speedMultiplier) + b.step) * 100) / 100,
+    Math.round(
+      (safeMultiplier(r.mode, r.speedMultiplier) +
+        (r.race?.level.boost ?? b.step)) *
+        100,
+    ) / 100,
   );
   const ratio = jumpPace(r.mode, r.speedMultiplier) / before;
   r.vy *= ratio;
@@ -61,11 +66,15 @@ export function musicTempo(multiplier: number) {
   return 1 + 0.45 * Math.min(1, (m - 1) / 4);
 }
 
-export function dashDuration(r: Run) {
+export function dashVelocity(multiplier: number) {
+  return 470 * (1 + 0.18 * (multiplier - 1));
+}
+type Pace = Pick<Run, "mode" | "speedMultiplier">;
+export function dashDuration(r: Pace) {
   return 0.265 + 0.045 * (safeMultiplier(r.mode, r.speedMultiplier) - 1);
 }
 
-export function dashCooldown(r: Run) {
+export function dashCooldown(r: Pace) {
   const m = safeMultiplier(r.mode, r.speedMultiplier);
   return Math.max(0.3, 0.78 / Math.sqrt(m));
 }

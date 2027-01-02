@@ -28,7 +28,14 @@ export class Sound {
   setSpeed(multiplier: number) {
     this.targetTempo = musicTempo(multiplier);
   }
+  private paused=false;
+  pause(value:boolean){
+    this.paused=value;
+    if(value)void this.ctx?.suspend();
+    else this.unlock();
+  }
   unlock() {
+    if(this.paused)return;
     if (!window.AudioContext) return;
     if (!this.ctx) {
       const a = (this.ctx = new AudioContext());
@@ -112,6 +119,9 @@ export class Sound {
     if (!this.ctx || this.muted) return;
     const time = this.ctx.currentTime;
     const notes = {
+      finish:[74,81,86,90,88,90,93,98],
+      super:[78,85,90,93,97,102],
+      biome:[81,85,88,93,100],
       jump: [76, 81],
       wings: [81, 85, 88, 93],
       dash: [69, 76, 81, 85],
@@ -122,7 +132,7 @@ export class Sound {
       wish: [62, 66, 69, 74, 78, 81, 86],
     }[kind];
     const delay =
-      kind === "wish"
+      kind === "wish" || kind==="finish"
         ? 0.105
         : kind === "star"
           ? 0.018
@@ -148,7 +158,7 @@ export class Sound {
           1700 + j * 91,
           0.09,
         );
-    if (kind === "star") this.tone(time, 920, 0.098, 0.32, "triangle", 50);
+    if (kind === "star"||kind==="super") this.tone(time, 920, 0.098, 0.32, "triangle", 50);
     if (kind === "rescue") {
       this.tone(time, 120, 0.28, 0.25, "triangle", 780);
       for (let j = 0; j < 3; j++)

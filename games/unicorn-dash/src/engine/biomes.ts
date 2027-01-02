@@ -1,28 +1,20 @@
-import type { Mode } from "../data/config";
-
-export const biomeNames = [
-  "Cupcake Land",
-  "Rainbow Cloud Kingdom",
-  "Outer Space",
-] as const;
-
-// Enter Rainbow Cloud Kingdom after roughly 15 seconds and Outer Space after 36.
-export const biomeRoute: Record<Mode, { centers: [number, number]; half: number }> = {
-  "little-kid": { centers: [3075, 7375], half: 410 },
-  classic: { centers: [4800, 13500], half: 700 },
-};
-
-function smooth(v: number) {
-  const t = Math.max(0, Math.min(1, v));
-  return t * t * (3 - 2 * t);
-}
-
-export function biomeAt(x: number, mode: Mode) {
-  const { centers, half } = biomeRoute[mode];
-  const a = smooth((x - centers[0] + half) / (2 * half));
-  const b = smooth((x - centers[1] + half) / (2 * half));
-  const weights = [1 - a, a * (1 - b), b];
-  const index = x >= centers[1] ? 2 : x >= centers[0] ? 1 : 0;
-  const since = index === 0 ? x : x - centers[index - 1];
-  return { weights, index, name: biomeNames[index], since };
+import { levels, type Race } from "./race";
+export const biomeNames = levels.map((l) => l.name);
+const duration = 18;
+export function biomeAt(seconds: number, race?: Race) {
+  const index = race ? race.level.id - 1 : Math.floor(seconds / duration) % 4;
+  const since = race ? seconds : seconds % duration;
+  const weights = biomeNames.map((_, i) => Number(index === i));
+  if (!race && seconds >= duration - 2) {
+    const next = (index + 1) % 4,
+      prev = (index + 3) % 4;
+    const t = Math.min(
+      1,
+      Math.max(0, (since < 2 ? 2 - since : since - duration + 2) / 4),
+    );
+    const mix = t * t * (3 - 2 * t);
+    weights[index] = 1 - mix;
+    weights[since < 2 ? prev : next] = mix;
+  }
+  return { index, weights, since, name: biomeNames[index] };
 }

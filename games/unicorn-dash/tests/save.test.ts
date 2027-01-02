@@ -1,6 +1,7 @@
 import { it, expect } from "vitest";
 import { KEY, load, save, type Save } from "../src/engine/save";
 const data: Save = {
+  ...load(null),
   mode: "classic",
   style: "starlight",
   bestScore: 600,
@@ -17,7 +18,7 @@ it("round trips preferences and records with the versioned key", () => {
   memory.clear();
   expect(load(storage)).toEqual(load(null));
   save(data, storage);
-  expect(memory.has("unicorn_dash_save_v1")).toBe(true);
+  expect(memory.has("unicorn_dash_save_v2")).toBe(true);
   expect(load(storage)).toEqual(data);
 });
 it("ignores unavailable storage, invalid JSON and blocked writes", () => {

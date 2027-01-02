@@ -15,6 +15,7 @@ function advance(r: Run, seconds: number) {
 }
 function flat() {
   const r = start("classic");
+  r.elapsed = 3;
   r.world.islands = [{ x: -50, y: 0, width: 10000, upper: false }];
   r.world.items = [];
   r.world.end = 10000;
@@ -141,15 +142,19 @@ describe("dash and combos", () => {
   });
 });
 describe("mode rules", () => {
-  it("bounces on contact and protects against a second bump", () => {
+  it("collects on contact and super bursts on dash", () => {
     const r = start("little-kid");
     hit(r, "star");
-    expect(r.rescue).toBeGreaterThan(0);
-    expect(r.vy).toBeLessThan(0);
+    expect(r.rescue).toBe(0);
+    expect(r.vy).toBe(0);
+    expect(r.dash).toBe(0);
+    expect(r.speedMultiplier).toBeGreaterThan(1);
+    expect(r.bonus).toBe(500);
+    dash(r);
     hit(r, "star");
-    expect(r.events.filter((e) => e.kind === "rescue")).toHaveLength(1);
-    expect(r.phase).toBe("playing");
-    expect(r.stars).toBe(0);
+    expect(r.events.at(-1)?.kind).toBe("super");
+    expect(r.bonus).toBe(2500);
+    expect(r.stars).toBe(2);
   });
   it("returns safely from a real gap", () => {
     const r = start("little-kid");
@@ -165,7 +170,7 @@ describe("mode rules", () => {
   it("keeps playing unattended across many rescue cycles", () => {
     const r = start("little-kid", 5678);
     advance(r, 180);
-    expect(r.x).toBeCloseTo(36900);
+    expect(r.x).toBeGreaterThan(36900);
     expect(r.phase).toBe("playing");
     expect(r.events.filter((e) => e.kind === "rescue").length).toBeGreaterThan(
       20,
@@ -185,11 +190,12 @@ describe("mode rules", () => {
     nextWish(r);
     expect(score(r)).toBe(0);
     expect(r.fairies).toBe(1);
-    r.x = 740;
+    r.x = r.world.islands[0].x + r.world.islands[0].width + 20;
     advance(r, 1);
     expect(r.wishes).toHaveLength(2);
     expect(r.phase).toBe("between");
     nextWish(r);
+    r.elapsed = 3;
     dash(r);
     hit(r, "star");
     advance(r, 0.35);

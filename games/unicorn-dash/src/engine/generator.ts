@@ -1,37 +1,67 @@
 import { modes, type Mode } from "../data/config";
-import { terrainScale } from "./boost";
+import {
+  dashCooldown,
+  dashVelocity,
+  dashDuration,
+  terrainScale,
+} from "./boost";
 import type { World } from "./types";
 function random(w: World) {
   w.seed = (Math.imul(w.seed, 1664525) + 1013904223) >>> 0;
   return w.seed / 4294967296;
 }
-export function createWorld(seed: number): World {
+export const RUNWAY_SECONDS = 3;
+export function createWorld(
+  seed: number,
+  mode: Mode = "little-kid",
+  multiplier = 1,
+): World {
+  // Include every available dash in the opening runway.
+  const pace = { mode, speedMultiplier: multiplier };
+  const dashes = Math.ceil(RUNWAY_SECONDS / dashCooldown(pace));
+  const safe =
+    RUNWAY_SECONDS * modes[mode].speed * multiplier +
+    dashes * dashDuration(pace) * dashVelocity(multiplier);
+  const end =
+    mode === "classic"
+      ? safe + 430
+      : Math.max(720, 3.5 * modes[mode].speed * multiplier);
   return {
     seed,
-    islands: [{ x: -500, y: 0, width: 1220, upper: false }],
+    islands: [{ x: -500, y: 0, width: end + 500, upper: false }],
     items: [
-      { kind: "star", x: 465, y: -38 },
-      ...Array.from({ length: 4 }, (_, i) => ({
-        kind: "fairy" as const,
-        x: 145 + i * 60,
-        y: -48 - 14 * Math.sin(i),
-      })),
+      { kind: "star", x: mode === "classic" ? safe + 100 : 465, y: -38 },
+      ...Array.from(
+        { length: mode === "classic" ? Math.floor((safe - 150) / 90) : 4 },
+        (_, i) => ({
+          kind: "fairy" as const,
+          x: 145 + i * (mode === "classic" ? 90 : 60),
+          y: -48 - 14 * Math.sin(i),
+        }),
+      ),
     ],
-    end: 720,
+    end,
     level: 0,
     index: 0,
-    multiplier: 1,
+    multiplier,
   };
 }
 
 /** Lengthen the course ahead without changing the player's current position. */
-export function adaptWorld(w: World, mode: Mode, player: number, multiplier: number) {
+export function adaptWorld(
+  w: World,
+  mode: Mode,
+  player: number,
+  multiplier: number,
+) {
   const previous = w.multiplier || 1;
   if (multiplier <= previous) return;
   const ratio = terrainScale(mode, multiplier) / terrainScale(mode, previous);
   // While crossing a gap, preserve that gap so the next landing stays within reach.
   const lower = w.islands.filter((p) => !p.upper);
-  const current = lower.find((p) => player >= p.x - 10 && player <= p.x + p.width + 10);
+  const current = lower.find(
+    (p) => player >= p.x - 10 && player <= p.x + p.width + 10,
+  );
   const next = lower.find((p) => p.x > player);
   const anchor = current ? player : next ? next.x : player;
   const map = (x: number) => (x <= anchor ? x : anchor + (x - anchor) * ratio);
@@ -47,7 +77,12 @@ export function adaptWorld(w: World, mode: Mode, player: number, multiplier: num
   w.multiplier = multiplier;
 }
 
-export function extend(w: World, mode: Mode, player: number, multiplier = w.multiplier || 1) {
+export function extend(
+  w: World,
+  mode: Mode,
+  player: number,
+  multiplier = w.multiplier || 1,
+) {
   const cfg = modes[mode];
   const s = terrainScale(mode, multiplier);
   w.multiplier = multiplier;

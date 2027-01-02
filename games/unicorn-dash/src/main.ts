@@ -1,15 +1,17 @@
+import { bindHome } from "./ui/home";
 import "./style.css";
-import { get, previews, logo } from "./ui/menu";
+import { get, previews, logo, choices, podium } from "./ui/menu";
 import { BiomeSky } from "./render/biomes";
 import { biomeAt } from "./engine/biomes";
 import { GameArt } from "./render/game";
 import { styles } from "./data/config";
 import { Sound } from "./audio/sound";
-import { load, save } from "./engine/save";
-import { start, tick, STEP, total, nextWish } from "./engine/simulation";
+import { load, save, record, openLevel } from "./engine/save";
+import { start, tick, STEP, pause, total, nextWish } from "./engine/simulation";
 import { jump, dash } from "./engine/physics";
 import type { Run } from "./engine/types";
-import { formatMultiplier } from "./engine/boost";
+import { levels, progress } from "./engine/race";
+import { dashCooldown, formatMultiplier } from "./engine/boost";
 const canvas = get("scene") as HTMLCanvasElement,
   c = canvas.getContext("2d")!;
 const sky = new BiomeSky(),
@@ -18,6 +20,7 @@ const sky = new BiomeSky(),
 let run: Run | undefined,
   art = new GameArt();
 function resize() {
+  if (run?.phase === "paused") return;
   const d = Math.min(devicePixelRatio, 2);
   canvas.width = innerWidth * d;
   canvas.height = innerHeight * d;
@@ -32,6 +35,7 @@ const preview = previews((id) => {
   sound.effect("jump");
 });
 function sync() {
+  choices(prefs, play, sync);
   for (const id of Object.keys(styles))
     get(id).ariaPressed = String(prefs.style === id);
   get("kid").ariaPressed = String(prefs.mode === "little-kid");
@@ -84,19 +88,25 @@ function hud(r: Run) {
   const m = r.speedMultiplier;
   const meter = get("speed-multiplier");
   const tier = m >= 5 ? 5 : m >= 4 ? 4 : m >= 3 ? 3 : m >= 2 ? 2 : 1;
-  set("speed-multiplier", (m >= 4 ? "🚀 " : "⚡ ") + formatMultiplier(m) + (m >= 4 ? " WARP!" : m >= 2 ? " ZOOM!" : ""));
+  set(
+    "speed-multiplier",
+    (m >= 4 ? "🚀 " : "⚡ ") +
+      formatMultiplier(m) +
+      (m >= 4 ? " WARP!" : m >= 2 ? " ZOOM!" : ""),
+  );
   meter.dataset.tier = String(tier);
   if (m !== shownMultiplier) {
     if (m > shownMultiplier && typeof meter.animate === "function") {
-      const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      const reduced = window.matchMedia(
+        "(prefers-reduced-motion: reduce)",
+      ).matches;
       meter.getAnimations?.().forEach((a) => a.cancel());
       if (!reduced) {
-        const anchor = window.matchMedia("(max-aspect-ratio: 4/5)").matches ? "" : "translateX(-50%) ";
         meter.animate(
           [
-            { transform: anchor + "scale(1)" },
-            { transform: anchor + "scale(1.22)", offset: 0.35 },
-            { transform: anchor + "scale(1)" },
+            { transform: "scale(1)" },
+            { transform: "scale(1.08)", offset: 0.35 },
+            { transform: "scale(1)" },
           ],
           { duration: 360, easing: "ease-out" },
         );
@@ -105,31 +115,106 @@ function hud(r: Run) {
     shownMultiplier = m;
   }
   sound.setSpeed(m);
-  get("dash").classList.toggle("cool", r.cooldown > 0);
+
+  const button = get("dash");
+  button.classList.toggle("cool", r.cooldown > 0);
+  button.style.setProperty(
+    "--fill",
+    100 * Math.max(0, 1 - r.cooldown / dashCooldown(r)) + "%",
+  );
+  get("hud").classList.toggle("hint", !acted && r.elapsed < 2.5);
+  const biome = biomeAt(r.elapsed, r.race);
+  get("banner").hidden = biome.since > 2.5;
+  set("banner", levels[biome.index].icon + " " + biome.name);
+  const combo = get("combo");
+  combo.hidden = r.elapsed >= r.combo.until;
+  const text =
+    (r.elapsed < r.combo.superUntil ? "SUPER BURST! " : "") +
+    "+" +
+    fmt(r.combo.points) +
+    " ×" +
+    r.combo.chain;
+  if (combo.textContent !== text && !combo.hidden) {
+    combo.textContent = text;
+    combo.animate?.([{ scale: "1.12" }, { scale: "1" }], { duration: 200 });
+  }
+  const track = get("track");
+  track.hidden = !r.race;
+  if (r.race) {
+    const ids = [r.race.player, ...r.race.rivals.map((v) => v.id)];
+    progress(r.race).forEach((f, i) => {
+      const dot = track.children[i] as HTMLElement;
+      dot.style.left = f * 100 + "%";
+      dot.style.background = styles[ids[i]].shade;
+      dot.title = styles[ids[i]].name;
+      if (!i) track.setAttribute("aria-valuenow", String(Math.round(f * 100)));
+    });
+  }
 }
+let acted = false;
 function screens() {
+  const playing = run?.phase === "playing",
+    paused = run?.phase === "paused";
   get("menu").hidden = !!run;
-  get("home").hidden = !run;
-  get("hud").hidden = run?.phase !== "playing";
-  get("result").hidden = !run || run.phase === "playing";
-  if (run?.phase === "playing") hud(run);
+  get("home").hidden = !run || paused || run.phase === "finished";
+  get("pause").hidden = !playing;
+  get("paused").hidden = !paused;
+  get("hud").hidden = !playing;
+  get("result").hidden = !run || playing || paused;
+  if (run && playing) hud(run);
 }
-function play() {
+function launch() {
+  cancelHome();
+  holds.clear();
+  acted = false;
   art = new GameArt();
   shownMultiplier = 1;
-  if (run?.phase === "between") nextWish(run);
-  else run = start(prefs.mode, Math.floor(Math.random() * 4294967296));
+  accumulator = 0;
+  sound.pause(false);
   screens();
   sound.effect("wings");
 }
-get("play").onclick = play;
-get("home").onclick = () => {
+function play(id = 0) {
+  if (!openLevel(prefs, id)) return;
+  run = start(
+    prefs.mode,
+    Math.floor(Math.random() * 4294967296),
+    levels[id - 1],
+    prefs.style,
+  );
+  launch();
+}
+function home() {
+  cancelHome();
   run = undefined;
+  sound.pause(false);
   sound.setSpeed(1);
+  sync();
   screens();
-};
+}
+get("play").onclick = () => play();
+function togglePause() {
+  if (!run || !["playing", "paused"].includes(run.phase)) return;
+  cancelHome();
+  pause(run);
+  if (run.phase === "playing") resize();
+  sound.pause(run.phase === "paused");
+  screens();
+}
+get("pause").onclick = get("resume").onclick = togglePause;
+get("restart").onclick = () => play(run?.race?.level.id);
+get("exit").onclick = home;
+const cancelHome = bindHome(home);
 function celebrate(r: Run) {
   sound.setSpeed(1);
+  cancelHome();
+  if (r.race?.result) {
+    record(prefs, r.mode, r.race.level.id, r.race.result);
+    save(prefs);
+    podium(r.race, prefs.accessory, play, home);
+    screens();
+    return;
+  }
   const end = r.phase === "summary";
   if (end && total(r) > prefs.bestScore) {
     prefs.bestScore = total(r);
@@ -159,7 +244,13 @@ function celebrate(r: Run) {
   const b = document.createElement("button");
   b.className = "play";
   b.textContent = end ? "Play Again" : "Wish " + (r.wishes.length + 1);
-  b.onclick = play;
+  b.onclick = () => {
+    if (end) play(r.race?.level.id);
+    else {
+      nextWish(r);
+      launch();
+    }
+  };
   panel.append(b);
   screens();
 }
@@ -168,6 +259,7 @@ const jumps = ["Space", "ArrowUp", "KeyW", "KeyZ"],
 const holds = new Set<number | string>();
 function control(key: number | string, left: boolean) {
   if (run?.phase !== "playing") return;
+  acted = true;
   if (left) {
     holds.add(key);
     jump(run);
@@ -196,20 +288,37 @@ window.onkeydown = (e) => {
     mute();
     return;
   }
+  if (e.code === "Escape" || e.code === "KeyP") {
+    togglePause();
+    return;
+  }
+  if (
+    run?.phase === "paused" ||
+    (e.code === "Space" &&
+      e.target instanceof HTMLButtonElement &&
+      run?.phase !== "playing")
+  )
+    return;
   if (!jumps.includes(e.code) && !dashes.includes(e.code)) return;
   e.preventDefault();
-  if (e.code === "Space" && run?.phase !== "playing") play();
+  if (e.code === "Space" && !run) play();
+  else if (e.code === "Space" && run?.phase !== "playing")
+    get("result").querySelector("button")?.click();
   else control(e.code, jumps.includes(e.code));
 };
 window.onkeyup = (e) => release(e.code);
 window.onblur = () => {
+  cancelHome();
   holds.clear();
   if (run) run.held = false;
 };
 document.addEventListener("contextmenu", (e) => e.preventDefault());
 document.addEventListener("gesturestart", (e) => e.preventDefault());
 document.addEventListener("visibilitychange", () => {
-  if (document.hidden) save(prefs);
+  if (document.hidden) {
+    if (run?.phase === "playing") togglePause();
+    save(prefs);
+  }
 });
 let previous = performance.now(),
   time = 0,
@@ -218,15 +327,31 @@ let previous = performance.now(),
 function frame(now: number) {
   const dt = Math.min(0.1, (now - previous) / 1000);
   previous = now;
+  if (run?.phase === "paused") {
+    requestAnimationFrame(frame);
+    return;
+  }
   const dolphinStep = dt * (run?.phase === "playing" ? run.speedMultiplier : 1);
-  if (Math.floor((dolphinTime + dolphinStep) / 5 + 0.37) > Math.floor(dolphinTime / 5 + 0.37))
-    if (!run || biomeAt(run.x, run.mode).weights[1] > .5)
+  if (
+    Math.floor((dolphinTime + dolphinStep) / 5 + 0.37) >
+    Math.floor(dolphinTime / 5 + 0.37)
+  )
+    if (!run || biomeAt(run.elapsed, run.race).weights[1] > 0.5)
       sound.effect("dolphin");
   dolphinTime += dolphinStep;
   time += dt;
   const r = run;
-  sky.render(c, innerWidth, innerHeight, time, r?.x ?? time * 42, !r, r?.mode ?? prefs.mode, r?.speedMultiplier ?? 1);
-  if (!r) preview(time);
+  sky.render(
+    c,
+    innerWidth,
+    innerHeight,
+    time,
+    r?.x ?? time * 42,
+    !r,
+    biomeAt(r?.elapsed ?? 0, r?.race).weights,
+    r?.speedMultiplier ?? 1,
+  );
+  if (!r) preview(time, prefs.accessory);
   else {
     if (r.phase === "playing") {
       accumulator += dt;
@@ -237,8 +362,8 @@ function frame(now: number) {
       for (const e of r.events) {
         sound.effect(e.kind);
         art.burst(e);
-        if (e.kind === "star" || e.kind === "fairy") {
-          if (e.kind === "star") prefs.totalStarsSmashed++;
+        if (e.points) {
+          if (e.kind !== "fairy") prefs.totalStarsSmashed++;
           else prefs.totalFairiesCaught++;
           save(prefs);
         }
@@ -247,7 +372,16 @@ function frame(now: number) {
       if (r.phase !== "playing") celebrate(r);
       else hud(r);
     }
-    art.draw(c, innerWidth, innerHeight, r, styles[prefs.style], time, dt);
+    art.draw(
+      c,
+      innerWidth,
+      innerHeight,
+      r,
+      styles[prefs.style],
+      time,
+      dt,
+      prefs.accessory,
+    );
   }
   requestAnimationFrame(frame);
 }

@@ -14,15 +14,15 @@ export function themedIsland(
   c.translate(x, y);
   const depth = upper ? 42 : 105;
   const variant = Math.abs(Math.floor(rand(seed * .013) * 4));
-  if (biome === 0) {
-    const frost = frostings[variant];
+  if (biome === 0 || biome === 3) {
+    const frost = biome===3?"#ff42bd":frostings[variant];
     c.beginPath();
     c.moveTo(-3, 10);
     c.lineTo(w + 3, 10);
     c.lineTo(w - Math.min(65, w*.15), depth - 8);
     c.quadraticCurveTo(w*.5, depth + 15, Math.min(65,w*.15), depth-8);
     c.closePath();
-    c.fillStyle = gradient(c, 0, depth, "#f3bd80", "#d88c59", "#a95862");
+    c.fillStyle = biome===3?gradient(c,0,depth,"#67ffff","#6623ba","#ff61eb"):gradient(c, 0, depth, "#f3bd80", "#d88c59", "#a95862");
     c.fill();
     c.save();
     c.clip();

@@ -5,10 +5,10 @@ import { crystal } from "./sky";
 import { unicorn } from "./unicorn";
 import { biomeAt } from "../engine/biomes";
 import { camera } from "./camera";
-import { multiplierCallout } from "../engine/simulation";
+import { barrier, racers, fireworks } from "./race";
 import { boostIntensity } from "../engine/boost";
 import { themedIsland } from "./islands";
-import { callouts, speedLines, type Callout } from "./effects";
+import { speedLines } from "./effects";
 function island(c: C, x: number, y: number, w: number, upper: boolean) {
   c.save();
   c.translate(x, y);
@@ -62,7 +62,12 @@ interface Sprite {
   ctx: C;
 }
 const sprites = new Map<string, Sprite>();
-function sprite(key: string, w: number, h: number, protect?: HTMLCanvasElement) {
+function sprite(
+  key: string,
+  w: number,
+  h: number,
+  protect?: HTMLCanvasElement,
+) {
   let s = sprites.get(key);
   if (s) {
     sprites.delete(key);
@@ -70,7 +75,9 @@ function sprite(key: string, w: number, h: number, protect?: HTMLCanvasElement) 
     return { s, fresh: false };
   }
   if (sprites.size >= 24) {
-    const oldest = [...sprites].find(([, value]) => value.canvas !== protect)![0];
+    const oldest = [...sprites].find(
+      ([, value]) => value.canvas !== protect,
+    )![0];
     s = sprites.get(oldest)!;
     sprites.delete(oldest);
     s.canvas.width = w;
@@ -161,13 +168,21 @@ export class GameArt {
   particles: Particle[] = [];
   trail: Point[] = [];
   shake = 0;
-  private calls: Callout[] = [];
+  private split = 0;
+  private wave = 0;
   private viewMultiplier?: number;
   private animationTime?: number;
   burst(e: Effect) {
-    const big = e.kind === "star" || e.kind === "wish";
+    if (e.kind === "super" || e.kind === "biome") this.wave = 1;
+    const big =
+      e.kind === "finish" ||
+      e.kind === "super" ||
+      e.kind === "biome" ||
+      e.kind === "star" ||
+      e.kind === "wish";
     if (big) this.shake = 0.22;
-    const count = big ? 90 : e.kind === "rescue" ? 36 : 11;
+    const count =
+      e.kind === "super" ? 150 : big ? 90 : e.kind === "rescue" ? 36 : 11;
     for (let i = 0; i < count; i++) {
       const angle = Math.random() * 6.28,
         v = (big ? 440 : 170) * Math.random();
@@ -187,21 +202,17 @@ export class GameArt {
             : "shine",
       });
     }
-    if (e.kind === "star") {
-      this.calls = [{ x: e.x, y: e.y, age: 0, text: multiplierCallout(e.multiplier ?? 1) }];
-    }
-    if (e.label)
-      this.particles.push({
-        x: e.x,
-        y: e.y - 54,
-        vx: 100,
-        vy: -84,
-        life: 0.95,
-        ink: "white",
-        shape: e.label,
-      });
   }
-  draw(c: C, w: number, h: number, r: Run, p: Palette, t: number, dt: number) {
+  draw(
+    c: C,
+    w: number,
+    h: number,
+    r: Run,
+    p: Palette,
+    t: number,
+    dt: number,
+    accessory: import("../engine/save").Accessory,
+  ) {
     if (
       this.viewMultiplier === undefined ||
       r.speedMultiplier < this.viewMultiplier
@@ -217,7 +228,8 @@ export class GameArt {
     this.animationTime =
       this.animationTime === undefined
         ? t
-        : this.animationTime + dt * (r.phase === "playing" ? r.speedMultiplier : 1);
+        : this.animationTime +
+          dt * (r.phase === "playing" ? r.speedMultiplier : 1);
     const animation = this.animationTime;
     const { scale, left, base } = camera(w, h, r, this.viewMultiplier);
     c.save();
@@ -227,18 +239,42 @@ export class GameArt {
       left - r.x + this.shake * 14 * Math.sin(t * 190),
       base + this.shake * 13 * Math.cos(t * 150),
     );
-    const weights = biomeAt(r.x, r.mode).weights;
-    const active = weights.map((alpha, index) => ({ alpha, index })).filter(v => v.alpha > 0);
+    const weights = biomeAt(r.elapsed, r.race).weights;
+    const active = weights
+      .map((alpha, index) => ({ alpha, index }))
+      .filter((v) => v.alpha > 0);
     const transform = c.getTransform();
     // Keep cached island resolution stable while the camera zooms.
     const originalScale = Math.min(h / 670, w / 660);
-    const resolution = Math.min(2, Math.max(.5, Math.ceil(Math.abs(transform.a) * originalScale / scale * 2) / 2));
+    const resolution = Math.min(
+      2,
+      Math.max(
+        0.5,
+        Math.ceil(((Math.abs(transform.a) * originalScale) / scale) * 2) / 2,
+      ),
+    );
     const cachedIsland = (
-      a: Island, biome: number, offset: number, tileWidth: number,
+      a: Island,
+      biome: number,
+      offset: number,
+      tileWidth: number,
       protect?: HTMLCanvasElement,
     ) => {
-      const key = [a.x, a.width, a.upper, biome, resolution, offset, tileWidth].join(":");
-      const { s, fresh } = sprite(key, Math.ceil(tileWidth * resolution), 240 * resolution, protect);
+      const key = [
+        a.x,
+        a.width,
+        a.upper,
+        biome,
+        resolution,
+        offset,
+        tileWidth,
+      ].join(":");
+      const { s, fresh } = sprite(
+        key,
+        Math.ceil(tileWidth * resolution),
+        240 * resolution,
+        protect,
+      );
       if (fresh) {
         s.ctx.save();
         s.ctx.scale(resolution, resolution);
@@ -259,11 +295,18 @@ export class GameArt {
       for (let offset = 0; offset < fullWidth; offset += chunk) {
         const tileWidth = Math.min(chunk, fullWidth - offset);
         const tileX = a.x - 20 + offset;
-        if (tileX - r.x >= w / scale || tileX + tileWidth <= r.x - left - 60) continue;
+        if (tileX - r.x >= w / scale || tileX + tileWidth <= r.x - left - 60)
+          continue;
         const image = cachedIsland(a, active[0].index, offset, tileWidth);
         if (active.length > 1) {
           blendCanvas ??= document.createElement("canvas");
-          const target = cachedIsland(a, active[1].index, offset, tileWidth, image);
+          const target = cachedIsland(
+            a,
+            active[1].index,
+            offset,
+            tileWidth,
+            image,
+          );
           if (blendCanvas.width < Math.max(image.width, target.width))
             blendCanvas.width = Math.max(image.width, target.width);
           if (blendCanvas.height < Math.max(image.height, target.height))
@@ -278,10 +321,25 @@ export class GameArt {
           b.drawImage(target, 0, 0);
           b.globalAlpha = 1;
           b.globalCompositeOperation = "source-over";
-          c.drawImage(blendCanvas, 0, 0, image.width, image.height,
-            tileX, a.y - 24, image.width / resolution, image.height / resolution);
+          c.drawImage(
+            blendCanvas,
+            0,
+            0,
+            image.width,
+            image.height,
+            tileX,
+            a.y - 24,
+            image.width / resolution,
+            image.height / resolution,
+          );
         } else {
-          c.drawImage(image, tileX, a.y - 24, image.width / resolution, image.height / resolution);
+          c.drawImage(
+            image,
+            tileX,
+            a.y - 24,
+            image.width / resolution,
+            image.height / resolution,
+          );
         }
       }
     }
@@ -289,15 +347,39 @@ export class GameArt {
     c.setTransform(c.canvas.width / w, 0, 0, c.canvas.height / h, 0, 0);
     speedLines(c, w, h, r, t, animation);
     c.restore();
+    if (r.race) {
+      if (r.phase === "finished") this.split += dt;
+      racers(c, r, animation, Math.min(1, this.split * 1.7));
+    }
     for (const a of r.world.items) {
       if (a.x - r.x > w / scale) continue;
       c.save();
       c.translate(a.x, a.y + 5 * Math.sin(animation * 4 + a.x));
-      if (a.kind === "star") star(c, animation);
+      if (a.kind === "star")
+        (r.mode === "classic" ? barrier : star)(c, animation);
       else fairy(c, animation);
       c.restore();
     }
-    if (r.phase === "playing") {
+    if (this.wave > 0) {
+      this.wave = Math.max(0, this.wave - dt * 1.7);
+      c.save();
+      c.globalAlpha = this.wave;
+      rainbow.forEach((color, i) => {
+        c.beginPath();
+        c.arc(
+          r.x,
+          r.y - 45,
+          50 + i * 6 + (1 - this.wave) * 360,
+          0,
+          2 * Math.PI,
+        );
+        c.lineWidth = 6;
+        c.strokeStyle = color;
+        c.stroke();
+      });
+      c.restore();
+    }
+    if (r.phase === "playing" || r.phase === "finished") {
       const last = this.trail.at(-1);
       if (!last || last.x !== r.x) this.trail.push({ x: r.x, y: r.y });
       const boosted = boostIntensity(r);
@@ -310,7 +392,7 @@ export class GameArt {
         const tail = r.x - trailLength;
         const g = c.createLinearGradient(tail, 0, r.x, 0);
         g.addColorStop(0, "#a970ff00");
-        g.addColorStop(.55, "#ff79df44");
+        g.addColorStop(0.55, "#ff79df44");
         g.addColorStop(1, "#fff7bbaa");
         c.beginPath();
         c.moveTo(r.x - 20, r.y - 83 - boosted * 12);
@@ -318,7 +400,10 @@ export class GameArt {
           const f = Math.max(0, 1 - (r.x - q.x) / trailLength);
           c.lineTo(q.x - 27, q.y - 47 - (32 + boosted * 30) * f);
         }
-        c.lineTo(Math.max(tail, this.trail[0]?.x ?? tail), (this.trail[0]?.y ?? r.y) - 47);
+        c.lineTo(
+          Math.max(tail, this.trail[0]?.x ?? tail),
+          (this.trail[0]?.y ?? r.y) - 47,
+        );
         for (const q of this.trail) {
           const f = Math.max(0, 1 - (r.x - q.x) / trailLength);
           c.lineTo(q.x - 27, q.y - 47 + (32 + boosted * 30) * f);
@@ -340,11 +425,14 @@ export class GameArt {
           );
         c.lineWidth = (r.dash ? 11 : 6) + pulse * 8;
         c.strokeStyle = color;
-        c.globalAlpha = Math.max(r.dash ? 0.98 : 0.68, Math.min(1, 0.68 + pulse * 0.4));
+        c.globalAlpha = Math.max(
+          r.dash ? 0.98 : 0.68,
+          Math.min(1, 0.68 + pulse * 0.4),
+        );
         if (boosted) {
           // A wider translucent stroke gives the trail a glow without costly blur.
           c.save();
-          c.globalAlpha = .22 * pulse;
+          c.globalAlpha = 0.22 * pulse;
           c.lineWidth += 7;
           c.stroke();
           c.restore();
@@ -354,10 +442,10 @@ export class GameArt {
       if (boosted) {
         c.beginPath();
         for (const q of this.trail)
-          c.lineTo(q.x - 27, q.y - 52 + 6 * Math.sin(q.x * .032 + t * 6));
+          c.lineTo(q.x - 27, q.y - 52 + 6 * Math.sin(q.x * 0.032 + t * 6));
         c.lineWidth = 2 + pulse * 2;
         c.strokeStyle = "#ffffff";
-        c.globalAlpha = .65 * pulse;
+        c.globalAlpha = 0.65 * pulse;
         c.stroke();
       }
       c.globalAlpha = 1;
@@ -383,45 +471,40 @@ export class GameArt {
         path(c, "M-80 -108Q158 -92 49 -9Q94 -80 -80 -108", "#fffbc2");
       }
       c.scale(0.69, 0.69);
-      unicorn(c, p, animation, r.dash ? "dash" : r.ground ? "run" : "fly", r.wings);
+      unicorn(
+        c,
+        p,
+        animation,
+        r.dash ? "dash" : r.ground ? "run" : "fly",
+        r.wings,
+        accessory,
+      );
       c.restore();
     }
     this.particles = this.particles.filter((q) => q.life > 0);
-    if (this.particles.length > 650) this.particles.splice(0, this.particles.length - 650);
+    if (this.particles.length > 650)
+      this.particles.splice(0, this.particles.length - 650);
     for (const q of this.particles) {
-      const isLabel = q.shape.startsWith("×") || q.shape.startsWith("+");
       q.life -= dt;
-      if (isLabel && r.speedMultiplier > 1) {
-        // Keep score text readable beside the unicorn at high speed.
-        q.x += dt * Math.max(0, r.speed - 205);
-      }
-      q.x += dt * q.vx * (isLabel ? 1 : Math.sqrt(r.speedMultiplier));
+      q.x += dt * q.vx * Math.sqrt(r.speedMultiplier);
       q.y += dt * q.vy;
       c.save();
       c.translate(q.x, q.y);
       c.globalAlpha = Math.max(0, Math.min(1, q.life * 3));
       c.fillStyle = q.ink;
-      if (q.shape.startsWith("×") || q.shape.startsWith("+")) {
-        c.font = "700 23px Fredoka";
-        c.lineWidth = 5;
-        c.strokeStyle = "#69349c";
-        c.strokeText(q.shape, 0, 0);
-        c.fillText(q.shape, 0, 0);
-      } else {
-        q.vy += 240 * dt;
-        c.rotate(q.life * 6);
-        if (q.shape === "shine") shine(c, 0, 0, 8, q.ink);
-        if (q.shape === "confetti") c.fillRect(-4, -8, 8, 16);
-        if (q.shape === "shard") path(c, "M0 -12L6 4L-3 9Z", q.ink, "white", 1);
-        if (q.shape === "heart")
-          path(c, "M0 8C-24 -8 -5 -14 0 -6C6 -14 23 -8 0 8", q.ink);
-      }
+      q.vy += 240 * dt;
+      c.rotate(q.life * 6);
+      if (q.shape === "shine") shine(c, 0, 0, 8, q.ink);
+      if (q.shape === "confetti") c.fillRect(-4, -8, 8, 16);
+      if (q.shape === "shard") path(c, "M0 -12L6 4L-3 9Z", q.ink, "white", 1);
+      if (q.shape === "heart")
+        path(c, "M0 8C-24 -8 -5 -14 0 -6C6 -14 23 -8 0 8", q.ink);
       c.restore();
     }
     c.restore();
     c.save();
     c.setTransform(c.canvas.width / w, 0, 0, c.canvas.height / h, 0, 0);
-    callouts(c, w, h, r, this.calls, dt, t, this.viewMultiplier);
+    if (this.split) fireworks(c, w, h, this.split);
     c.restore();
   }
 }

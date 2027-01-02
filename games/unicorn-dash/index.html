@@ -2,6 +2,12 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
+    <title>Rainbow Unicorn Dash</title>
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 40 40%27%3E%3Ctext y=%2733%27 font-size=%2734%27%3E🦄%3C/text%3E%3C/svg%3E"
+    />
     <meta
       name="viewport"
       content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"
@@ -13,6 +19,11 @@
     <main id="menu">
       <h1><canvas id="logo" width="1520" height="480"></canvas></h1>
       <section id="styles" aria-label="Choose your unicorn"></section>
+      <section
+        id="closet"
+        aria-label="Accessories"
+        data-testid="cosmetics"
+      ></section>
       <section id="modes" aria-label="Choose your mode">
         <button data-testid="mode-little-kid" id="kid">
           <span class="raincloud"></span
@@ -22,29 +33,64 @@
           <span class="stars">★<b>★</b>★</span>Classic 3-Wish Mode
         </button>
       </section>
+      <h2>Level Select</h2>
+      <section id="levels" data-testid="level-select"></section>
       <button class="play" id="play" data-testid="play-button">
-        <i></i>PLAY
+        <i></i>Play Endless
       </button>
     </main>
     <div id="hud" hidden>
-      <div id="stats">
-        <strong data-testid="hud-score" id="score"></strong
-        ><span id="counts"></span>
-      </div>
-      <div id="badge"></div>
-      <div id="speed-multiplier" data-testid="hud-speed-multiplier" aria-label="Speed multiplier">⚡ 1.0x</div>
+      <header>
+        <div id="stats">
+          <strong data-testid="hud-score" id="score"></strong
+          ><span id="counts"></span>
+          <div id="badge"></div>
+        </div>
+        <div id="center">
+          <div
+            id="speed-multiplier"
+            data-testid="hud-speed-multiplier"
+            aria-label="Speed multiplier"
+          >
+            ⚡ 1.0x
+          </div>
+          <div
+            id="track"
+            data-testid="race-progress"
+            role="progressbar"
+            aria-label="Race progress"
+          >
+            <b></b><b></b><b></b><span>🏁</span>
+          </div>
+          <div id="banner" data-testid="biome-banner"></div>
+          <div id="combo"></div>
+        </div>
+      </header>
       <button data-testid="jump-button" class="action" id="jump">⬆ JUMP</button>
       <button data-testid="dash-button" class="action" id="dash">DASH ➤</button>
     </div>
     <section id="result" hidden></section>
+    <section id="paused" hidden>
+      <strong>Paused</strong>
+      <button class="play" id="resume" data-testid="resume-button">
+        ▶ Resume
+      </button>
+      <button id="restart" data-testid="restart-button">Restart</button>
+      <button id="exit" data-testid="pause-home">Home</button>
+    </section>
     <nav>
+      <button id="pause" data-testid="pause-button" hidden aria-label="Pause">
+        Ⅱ
+      </button>
       <button
         id="home"
         hidden
         data-testid="home-button"
-        aria-label="Home / Switch Unicorn"
+        aria-label="Hold to return home"
+        title="Hold for 1.2 seconds to go home"
       >
-        <svg viewBox="0 0 32 32">
+        <span data-testid="hold-home"></span
+        ><svg viewBox="0 0 32 32">
           <path d="M2 15L16 3L30 15H26V28H19V19H13V28H6V15Z" />
         </svg>
       </button>

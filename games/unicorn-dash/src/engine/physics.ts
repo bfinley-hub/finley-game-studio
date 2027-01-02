@@ -1,6 +1,13 @@
 import { modes } from "../data/config";
 import type { Run } from "./types";
-import { runningSpeed, jumpPace, dashDuration, dashCooldown, safeMultiplier } from "./boost";
+import {
+  dashVelocity,
+  runningSpeed,
+  jumpPace,
+  dashDuration,
+  dashCooldown,
+  safeMultiplier,
+} from "./boost";
 function launch(r: Run) {
   const second = !r.ground && r.coyote <= 0;
   if ((second && r.wings) || (r.dash > 0 && !r.dashChain)) return;
@@ -44,7 +51,7 @@ export function move(r: Run, dt: number) {
   const m = safeMultiplier(r.mode, r.speedMultiplier);
   const k = jumpPace(r.mode, m);
   r.speed = runningSpeed(r);
-  const dashSpeed = 470 * (1 + 0.18 * (m - 1));
+  const dashSpeed = dashVelocity(m);
   r.x += (r.speed + (r.dash > 0 ? dashSpeed : 0)) * dt;
   if (!r.held) r.hold = 0;
   if (!r.dash) {

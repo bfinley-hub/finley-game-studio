@@ -66,7 +66,7 @@ export const modes = {
   classic: {
     speed: 285,
     max: 1710,
-    width: 620,
+    width: 690,
     gap: 110,
     coyote: 0.14,
     buffer: 0.15,
