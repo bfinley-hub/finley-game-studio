@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Country Club Tycoon</title>
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230d3b2e'/%3E%3Cpath fill='%23eec458' d='M10 5v21h2V15l14-5z'/%3E%3C/svg%3E"
+    />
+    <script type="module" crossorigin src="./assets/index-C0JeKYqu.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-DcQ84J97.css">
+  </head>
+  <body>
+    <header>
+      <div class="wrap bar">
+        <div class="brand">
+          <svg
+            viewBox="0 0 60 60"
+            width="54"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+          >
+            <path
+              d="M30 3Q42 10 52 9V28Q50 45 30 55Q10 45 8 28V9Q18 10 30 3Z"
+            />
+            <path
+              d="M30 7Q40 13 48 12V28Q47 42 30 51Q13 42 12 28V12Q20 13 30 7Z"
+              stroke-width=".8"
+            />
+            <path d="M26 39V15l16 5-16 6" fill="currentColor" />
+            <ellipse cx="30" cy="38" rx="11" ry="3" /></svg
+          ><strong>Country Club <i>Tycoon</i></strong>
+        </div>
+        <div id="clock"></div>
+        <div id="speeds"></div>
+        <div id="tools"></div>
+      </div>
+    </header>
+    <div id="stats"></div>
+    <main class="wrap">
+      <section>
+        <div class="heading" id="heading"></div>
+        <div id="map">
+          <canvas aria-label="Live golf course"></canvas>
+          <div id="overlay"></div>
+          <div id="inspector" hidden></div>
+        </div>
+        <div id="radar" class="card"></div>
+      </section>
+      <aside>
+        <nav></nav>
+        <div id="panel"></div>
+      </aside>
+    </main>
+    <dialog></dialog>
+    <div id="toast" role="status" hidden></div>
+  </body>
+</html>
